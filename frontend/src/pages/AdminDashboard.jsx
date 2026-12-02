@@ -14,7 +14,7 @@ import {
   UserRound,
   UsersRound,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -37,6 +37,9 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import useAuth from "@/hooks/useAuth";
 import { apiRequest } from "@/lib/api";
+import { MapContainer, TileLayer, Marker, Popup, useMap, useMapEvents } from "react-leaflet";
+import L from "leaflet";
+import { getLocationIcon } from "@/lib/mapIcons";
 
 const initialEventForm = {
   name: "",
@@ -260,7 +263,7 @@ function AdminDashboard() {
             latitude: location.latitude,
             longitude: location.longitude,
           }
-        : initialLocationForm,
+        : { ...initialLocationForm, eventId: selectedEventFilter || "" },
     );
     setShowLocationForm(true);
     setActiveTab("map-locations");
@@ -268,27 +271,41 @@ function AdminDashboard() {
 
   const saveLocation = async (e) => {
     e.preventDefault();
+    const isCreate = !editingLocation;
     const payload = {
       ...locationForm,
       latitude: Number(locationForm.latitude),
       longitude: Number(locationForm.longitude),
     };
-    if (editingLocation) {
-      await apiRequest(`/admin/map-locations/${editingLocation._id}`, {
-        method: "PATCH",
-        headers: authHeaders,
-        body: JSON.stringify(payload),
-      });
-    } else {
-      await apiRequest("/admin/map-locations", {
-        method: "POST",
-        headers: authHeaders,
-        body: JSON.stringify(payload),
-      });
+    try {
+      if (editingLocation) {
+        await apiRequest(`/admin/map-locations/${editingLocation._id}`, {
+          method: "PATCH",
+          headers: authHeaders,
+          body: JSON.stringify(payload),
+        });
+        setShowLocationForm(false);
+        setEditingLocation(null);
+      } else {
+        await apiRequest("/admin/map-locations", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify(payload),
+        });
+        setLocationForm((prev) => ({
+          ...prev,
+          name: "",
+          description: "",
+          latitude: "",
+          longitude: "",
+        }));
+      }
+      await loadAll();
+      return true;
+    } catch (err) {
+      setError(err.message);
+      return false;
     }
-    setShowLocationForm(false);
-    setEditingLocation(null);
-    await loadAll();
   };
 
   const deleteLocation = async (location) => {
@@ -434,6 +451,201 @@ function MapLocationsPanel(props) {
     selectedEventFilter,
     setSelectedEventFilter,
   } = props;
+  const [selectedPin, setSelectedPin] = useState(null);
+  const [mapCenter, setMapCenter] = useState(() => {
+    const firstLocation = selectedEventFilter ? locations[0] : null;
+    return firstLocation
+      ? [Number(firstLocation.latitude), Number(firstLocation.longitude)]
+      : [19.9975, 73.7898];
+  });
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
+
+  const searchCacheRef = useRef(new Map());
+  const lastFetchAtRef = useRef(0);
+  const mapRef = useRef(null);
+  const locationsRef = useRef(locations);
+  locationsRef.current = locations;
+
+  useEffect(() => {
+    if (showLocationForm && !editingLocation && selectedEventFilter) {
+      setField("eventId", selectedEventFilter);
+    }
+  }, [showLocationForm, editingLocation, selectedEventFilter]);
+
+  useEffect(() => {
+    const eventLocations = selectedEventFilter
+      ? locationsRef.current.filter((location) => {
+          const latitude = Number(location.latitude);
+          const longitude = Number(location.longitude);
+          return Number.isFinite(latitude) && Number.isFinite(longitude);
+        })
+      : [];
+
+    if (eventLocations.length > 0) {
+      const firstLocation = eventLocations[0];
+      const center = [
+        Number(firstLocation.latitude),
+        Number(firstLocation.longitude),
+      ];
+      setMapCenter(center);
+      if (mapRef.current) {
+        mapRef.current.fitBounds(
+          L.latLngBounds(
+            eventLocations.map((location) => [
+              Number(location.latitude),
+              Number(location.longitude),
+            ]),
+          ),
+          { padding: [40, 40] },
+        );
+      }
+    } else {
+      const defaultCenter = [19.9975, 73.7898];
+      setMapCenter(defaultCenter);
+      mapRef.current?.setView(defaultCenter, 16);
+    }
+  }, [selectedEventFilter]);
+
+  const handleMapClick = (e) => {
+    const { lat, lng } = e.latlng;
+    setField("latitude", lat.toFixed(6));
+    setField("longitude", lng.toFixed(6));
+    setSelectedPin({ lat, lng });
+    setMapCenter([lat, lng]);
+  };
+
+  const handleMarkerDragEnd = (e) => {
+    const { lat, lng } = e.target.getLatLng();
+    setField("latitude", lat.toFixed(6));
+    setField("longitude", lng.toFixed(6));
+    setSelectedPin({ lat, lng });
+    setMapCenter([lat, lng]);
+  };
+
+  const handleSearch = async () => {
+    const rawQuery = searchQuery.trim();
+    const queryKey = rawQuery.toLowerCase();
+    if (searchLoading) return;
+    if (!rawQuery) {
+      setSearchResults([]);
+      setSuccessMessage("No place found. Click on the map to select.");
+      return;
+    }
+
+    setSearchLoading(true);
+    setSuccessMessage("");
+    try {
+      if (searchCacheRef.current.has(queryKey)) {
+        const cachedResults = searchCacheRef.current.get(queryKey);
+        if (cachedResults.length === 0) {
+          searchCacheRef.current.delete(queryKey);
+        } else {
+          setSearchResults(cachedResults);
+          return;
+        }
+      }
+
+      const selectedEvent = events.find((event) => event._id === locationForm.eventId);
+      const locationContext = [selectedEvent?.district, selectedEvent?.province]
+        .map((part) => part?.trim())
+        .filter(Boolean)
+        .join(", ");
+      const finalQuery = locationContext
+        ? `${rawQuery}, ${locationContext}`
+        : rawQuery;
+      const fetchResults = async (searchTerm) => {
+        const waitTime = Math.max(
+          0,
+          1000 - (Date.now() - lastFetchAtRef.current),
+        );
+        if (waitTime > 0) {
+          await new Promise((resolve) => setTimeout(resolve, waitTime));
+        }
+        lastFetchAtRef.current = Date.now();
+        const response = await fetch(
+          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(searchTerm)}&format=json&limit=5`,
+        );
+        if (!response.ok) {
+          throw new Error(`Location search failed with status ${response.status}`);
+        }
+        const data = await response.json();
+        if (!Array.isArray(data)) {
+          throw new Error("Location search returned an invalid response");
+        }
+        return data;
+      };
+
+      let results = [];
+      try {
+        results = await fetchResults(finalQuery);
+      } catch {
+        results = [];
+      }
+      if (results.length === 0) {
+        try {
+          results = await fetchResults(rawQuery);
+        } catch {
+          results = [];
+        }
+      }
+
+      if (results.length > 0) {
+        searchCacheRef.current.set(queryKey, results);
+        setSearchResults(results);
+      } else {
+        setSearchResults([]);
+        setSuccessMessage("No place found. Click on the map to select.");
+      }
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  const handleSearchResultClick = (result) => {
+    const lat = Number(result.lat);
+    const lng = Number(result.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    setSelectedPin({ lat, lng });
+    setMapCenter([lat, lng]);
+    setField("latitude", lat.toFixed(6));
+    setField("longitude", lng.toFixed(6));
+    setField("name", result.display_name);
+    setSuccessMessage("");
+    mapRef.current?.flyTo([lat, lng], 16);
+  };
+
+  const handleSubmit = async (e) => {
+    const wasEditing = !!editingLocation;
+    const success = await saveLocation(e);
+    if (success && !wasEditing) {
+      const createdCenter = [
+        Number(locationForm.latitude),
+        Number(locationForm.longitude),
+      ];
+      setMapCenter(createdCenter);
+      mapRef.current?.setView(createdCenter, mapRef.current.getZoom());
+      setLocationForm((current) => ({
+        ...current,
+        name: "",
+        description: "",
+        latitude: locationForm.latitude,
+        longitude: locationForm.longitude,
+      }));
+      setSelectedPin(null);
+      setSearchResults([]);
+      setSuccessMessage("Location created successfully!");
+    }
+  };
+
+  const MapEventsHandler = () => {
+    useMapEvents({ click: handleMapClick });
+    return null;
+  };
+
 
   const setField = (field, value) =>
     setLocationForm((current) => ({ ...current, [field]: value }));
@@ -474,7 +686,7 @@ function MapLocationsPanel(props) {
       </div>
       {showLocationForm && (
         <form
-          onSubmit={saveLocation}
+          onSubmit={handleSubmit}
           className="mb-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
         >
           <div className="flex items-center justify-between">
@@ -492,68 +704,155 @@ function MapLocationsPanel(props) {
               Close
             </Button>
           </div>
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
-            <Select
-              required
-              value={locationForm.eventId}
-              onChange={(e) => setField("eventId", e.target.value)}
-            >
-              <option value="">Select event</option>
-              {events.map((event) => (
-                <option key={event._id} value={event._id}>
-                  {event.name}
-                </option>
-              ))}
-            </Select>
-            <Input
-              required
-              placeholder="Location name"
-              value={locationForm.name}
-              onChange={(e) => setField("name", e.target.value)}
-            />
-            <Select
-              value={locationForm.type}
-              onChange={(e) => setField("type", e.target.value)}
-            >
-              {[
-                "help_desk",
-                "volunteer_point",
-                "sos_point",
-                "lost_found",
-                "medical",
-              ].map((type) => (
-                <option key={type} value={type}>
-                  {formatLocationType(type)}
-                </option>
-              ))}
-            </Select>
-            <Input
-              required
-              type="number"
-              step="any"
-              placeholder="Latitude"
-              value={locationForm.latitude}
-              onChange={(e) => setField("latitude", e.target.value)}
-            />
-            <Input
-              required
-              type="number"
-              step="any"
-              placeholder="Longitude"
-              value={locationForm.longitude}
-              onChange={(e) => setField("longitude", e.target.value)}
-            />
-            <Textarea
-              className="md:col-span-2"
-              placeholder="Description"
-              value={locationForm.description}
-              onChange={(e) => setField("description", e.target.value)}
-            />
-          </div>
-          <div className="mt-6 flex justify-end">
-            <Button type="submit">
-              {editingLocation ? "Save changes" : "Create location"}
-            </Button>
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <div className="space-y-5">
+              <Select
+                required
+                value={locationForm.eventId}
+                onChange={(e) => setField("eventId", e.target.value)}
+              >
+                <option value="">Select event</option>
+                {events.map((event) => (
+                  <option key={event._id} value={event._id}>
+                    {event.name}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                required
+                placeholder="Location name"
+                value={locationForm.name}
+                onChange={(e) => setField("name", e.target.value)}
+              />
+              <Select
+                value={locationForm.type}
+                onChange={(e) => setField("type", e.target.value)}
+              >
+                {[
+                  "help_desk",
+                  "volunteer_point",
+                  "sos_point",
+                  "lost_found",
+                  "medical",
+                ].map((type) => (
+                  <option key={type} value={type}>
+                    {formatLocationType(type)}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                required
+                type="number"
+                step="any"
+                placeholder="Latitude"
+                value={locationForm.latitude}
+                onChange={(e) => setField("latitude", e.target.value)}
+              />
+              <Input
+                required
+                type="number"
+                step="any"
+                placeholder="Longitude"
+                value={locationForm.longitude}
+                onChange={(e) => setField("longitude", e.target.value)}
+              />
+              <Textarea
+                placeholder="Description"
+                value={locationForm.description}
+                onChange={(e) => setField("description", e.target.value)}
+              />
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  disabled={
+                    !locationForm.eventId ||
+                    !locationForm.name.trim() ||
+                    !locationForm.latitude ||
+                    !locationForm.longitude
+                  }
+                >
+                  {editingLocation ? "Save changes" : "Create location"}
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-4">
+              <div className="flex gap-2">
+                <Input
+                  aria-label="Search for a place"
+                  placeholder="Search for a place"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  onClick={handleSearch}
+                  disabled={searchLoading}
+                >
+                  <Search className="size-4" />
+                  {searchLoading ? "Searching..." : "Search"}
+                </Button>
+              </div>
+              {searchResults.length > 0 && (
+                <ul className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+                  {searchResults.map((result, index) => (
+                    <li key={`${result.place_id}-${index}`}>
+                      <button
+                        type="button"
+                        className="w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
+                        onClick={() => handleSearchResultClick(result)}
+                      >
+                        {result.display_name}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="h-[420px] overflow-hidden rounded-xl border border-slate-200">
+                <MapContainer
+                  ref={mapRef}
+                  center={mapCenter}
+                  zoom={16}
+                  style={{ height: "100%", width: "100%" }}
+                >
+                  <MapEventsHandler />
+                  <TileLayer
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  />
+                  {locations.map((location) => (
+                    <Marker
+                      key={location._id}
+                      position={[
+                        Number(location.latitude),
+                        Number(location.longitude),
+                      ]}
+                      icon={getLocationIcon(location.type)}
+                    >
+                      <Popup>{location.name}</Popup>
+                    </Marker>
+                  ))}
+                  {selectedPin && (
+                    <Marker
+                      position={[selectedPin.lat, selectedPin.lng]}
+                      icon={getLocationIcon(locationForm.type)}
+                      draggable
+                      eventHandlers={{ dragend: handleMarkerDragEnd }}
+                    >
+                      <Popup>Selected location</Popup>
+                    </Marker>
+                  )}
+                </MapContainer>
+              </div>
+              <p className="text-sm text-slate-600">
+                Selected coordinates: {locationForm.latitude || "-"},{" "}
+                {locationForm.longitude || "-"}
+              </p>
+              {successMessage && (
+                <p className="text-sm text-emerald-700" role="status">
+                  {successMessage}
+                </p>
+              )}
+            </div>
           </div>
         </form>
       )}

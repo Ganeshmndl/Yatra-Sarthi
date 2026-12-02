@@ -6,6 +6,7 @@ import useAuth from "../hooks/useAuth";
 import { apiRequest } from "../lib/api";
 import { Card, CardContent } from "../components/ui/card";
 import L from "leaflet";
+import { LOCATION_META, getLocationIcon } from "../lib/mapIcons";
 
 function MapBoundsController({ locations }) {
   const map = useMap();
@@ -38,40 +39,6 @@ function CommitteeMapPage() {
   const [loading, setLoading] = useState(true);
   const markerRefs = useRef({});
 
-  const getIconForType = (type) => {
-    switch (type) {
-      case "help_desk":
-        return "🏪";
-      case "volunteer_point":
-        return "👥";
-      case "sos_point":
-        return "🆘";
-      case "lost_found":
-        return "📦";
-      case "medical":
-        return "🏥";
-      default:
-        return "📍";
-    }
-  };
-
-  const getTypeName = (type) => {
-    switch (type) {
-      case "help_desk":
-        return "Help Desk";
-      case "volunteer_point":
-        return "Volunteer Point";
-      case "sos_point":
-        return "SOS Point";
-      case "lost_found":
-        return "Lost & Found Center";
-      case "medical":
-        return "Medical Booth";
-      default:
-        return "Location";
-    }
-  };
-
   useEffect(() => {
     if (!selectedEvent?._id) return;
     Promise.all([
@@ -99,7 +66,7 @@ function CommitteeMapPage() {
     const marker = markerRefs.current[location._id];
     if (marker) {
       const map = marker._map;
-      map.flyTo([location.latitude, location.longitude], 17);
+      map.flyTo([location.latitude, location.longitude], 16);
       marker.openPopup();
     }
   };
@@ -158,7 +125,7 @@ function CommitteeMapPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="md:col-span-1">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm h-[600px] overflow-y-auto">
             <h3 className="text-sm font-bold text-slate-900 mb-3">
               <MapPin className="size-4 inline mr-2" />
               Locations
@@ -171,10 +138,11 @@ function CommitteeMapPage() {
                   className="w-full text-left p-3 rounded-xl border border-slate-100 hover:bg-slate-50 transition-colors"
                 >
                   <p className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                    {getIconForType(loc.type)} {loc.name}
+                    <span>{LOCATION_META[loc.type]?.emoji || "📍"}</span>
+                    {loc.name}
                   </p>
-                  <p className="text-xs text-slate-500 mt-1">
-                    {getTypeName(loc.type)}
+                  <p className="text-xs text-slate-500 mt-1 pl-6">
+                    {LOCATION_META[loc.type]?.label || "Location"}
                   </p>
                 </button>
               ))}
@@ -187,9 +155,9 @@ function CommitteeMapPage() {
           </div>
         </div>
         <div className="md:col-span-3">
-          <div className="h-[600px] rounded-2xl overflow-hidden border border-slate-200">
+          <div className="h-[600px] rounded-2xl overflow-hidden border border-slate-200 shadow-sm relative">
             <MapContainer
-              center={[27.7172, 85.324]} // Default to Kathmandu
+              center={[27.7172, 85.324]}
               zoom={16}
               style={{ height: "100%", width: "100%" }}
             >
@@ -203,15 +171,20 @@ function CommitteeMapPage() {
                   key={loc._id}
                   ref={(el) => (markerRefs.current[loc._id] = el)}
                   position={[loc.latitude, loc.longitude]}
+                  icon={getLocationIcon(loc.type)}
                 >
                   <Popup>
-                    <div className="text-sm">
+                    <div className="min-w-[150px]">
                       <p className="font-bold text-slate-900">
-                        {getIconForType(loc.type)} {loc.name}
+                        {LOCATION_META[loc.type]?.emoji || "📍"} {loc.name}
                       </p>
-                      <p className="text-slate-600">{getTypeName(loc.type)}</p>
+                      <p className="text-xs text-slate-500 uppercase font-bold tracking-wider">
+                        {LOCATION_META[loc.type]?.label || "Location"}
+                      </p>
                       {loc.description && (
-                        <p className="mt-2 text-slate-500">{loc.description}</p>
+                        <p className="mt-2 text-xs text-slate-600 bg-slate-50 p-2 rounded border border-slate-100">
+                          {loc.description}
+                        </p>
                       )}
                     </div>
                   </Popup>
