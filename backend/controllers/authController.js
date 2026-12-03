@@ -1,11 +1,17 @@
 import mongoose from "mongoose";
 import Event from "../models/Event.js";
+import FoundReport from "../models/FoundReport.js";
+import MissingReport from "../models/MissingReport.js";
+import SOSRequest from "../models/SOSRequest.js";
 import User from "../models/User.js";
 import generateToken from "../utils/generateToken.js";
 import {
   deleteCloudinaryPhoto,
   uploadedPhoto,
 } from "../utils/recordHelpers.js";
+
+const EVENT_SWITCH_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+const EVENT_SWITCH_CORRECTION_WINDOW_MS = 5 * 60 * 1000;
 
 const serializeUser = (user) => ({
   id: user._id.toString(),
@@ -15,6 +21,9 @@ const serializeUser = (user) => ({
   userCode: user.userCode,
   profileImage: user.profileImage || null,
   eventId: user.eventId ? user.eventId.toString() : null,
+  eventSelectedAt: user.eventSelectedAt || null,
+  nextEventSwitchAt: user.nextEventSwitchAt || null,
+  eventSwitchCorrectionUsed: user.eventSwitchCorrectionUsed || false,
   isActive: user.isActive,
   createdAt: user.createdAt,
 });
@@ -130,7 +139,73 @@ const selectEvent = async (req, res) => {
     throw new Error("This event is not available for selection");
   }
 
+  const isUser = req.user.role === "user";
+  const isSameEvent = req.user.eventId?.toString() === event._id.toString();
+  if (isUser && isSameEvent) {
+    res.status(200).json({
+      event,
+      user: serializeUser(req.user),
+    });
+    return;
+  }
+
+  const now = new Date();
+  let correctionUsed = false;
+  if (isUser && req.user.eventId) {
+    const nextSwitchAt = req.user.nextEventSwitchAt
+      ? new Date(req.user.nextEventSwitchAt)
+      : null;
+
+    if (nextSwitchAt && now < nextSwitchAt) {
+      const selectedAt = req.user.eventSelectedAt
+        ? new Date(req.user.eventSelectedAt)
+        : null;
+      const correctionWindowOpen =
+        selectedAt &&
+        now >= selectedAt &&
+        now - selectedAt <= EVENT_SWITCH_CORRECTION_WINDOW_MS &&
+        !req.user.eventSwitchCorrectionUsed;
+
+      if (correctionWindowOpen) {
+        const activityQuery = {
+          userId: req.user._id,
+          eventId: req.user.eventId,
+          createdAt: { $gt: selectedAt },
+        };
+        const [missingReport, foundReport, sosRequest] = await Promise.all([
+          MissingReport.exists(activityQuery),
+          FoundReport.exists(activityQuery),
+          SOSRequest.exists(activityQuery),
+        ]);
+        correctionUsed = Boolean(missingReport || foundReport || sosRequest);
+      } else {
+        correctionUsed = true;
+      }
+
+      if (correctionUsed) {
+        const remainingSeconds = Math.max(
+          0,
+          Math.ceil((nextSwitchAt.getTime() - now.getTime()) / 1000),
+        );
+        return res.status(403).json({
+          message: "You cannot switch events yet.",
+          nextEventSwitchAt: nextSwitchAt,
+          remainingSeconds,
+        });
+      }
+
+      correctionUsed = true;
+    }
+  }
+
   req.user.eventId = event._id;
+  if (isUser) {
+    req.user.eventSelectedAt = now;
+    req.user.nextEventSwitchAt = new Date(
+      now.getTime() + EVENT_SWITCH_COOLDOWN_MS,
+    );
+    req.user.eventSwitchCorrectionUsed = correctionUsed;
+  }
   await req.user.save();
 
   res.status(200).json({

@@ -63,6 +63,18 @@ const userSchema = new mongoose.Schema({
     ref: "Event",
     default: null,
   },
+  eventSelectedAt: {
+    type: Date,
+    default: null,
+  },
+  nextEventSwitchAt: {
+    type: Date,
+    default: null,
+  },
+  eventSwitchCorrectionUsed: {
+    type: Boolean,
+    default: false,
+  },
   isActive: {
     type: Boolean,
     default: true,

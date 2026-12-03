@@ -32,6 +32,13 @@ function EventSelectionPage() {
   const [loading, setLoading] = useState(true);
   const [selectingId, setSelectingId] = useState("");
   const [error, setError] = useState("");
+  const [pendingEvent, setPendingEvent] = useState(null);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(intervalId);
+  }, []);
 
   useEffect(() => {
     const loadEvents = async () => {
@@ -61,7 +68,34 @@ function EventSelectionPage() {
     );
   }, [events, query]);
 
-  const handleSelect = async (eventId) => {
+  const nextEventSwitchAt = Date.parse(user?.nextEventSwitchAt || "");
+  const eventSelectedAt = Date.parse(user?.eventSelectedAt || "");
+  const switchLocked =
+    user?.role === "user" &&
+    selectedEvent &&
+    Number.isFinite(nextEventSwitchAt) &&
+    now < nextEventSwitchAt;
+  const correctionWindowOpen =
+    switchLocked &&
+    !user.eventSwitchCorrectionUsed &&
+    Number.isFinite(eventSelectedAt) &&
+    now >= eventSelectedAt &&
+    now - eventSelectedAt <= 5 * 60 * 1000;
+
+  const handleSelect = (event) => {
+    if (
+      user.role === "user" &&
+      event._id !== selectedEvent?._id
+    ) {
+      setPendingEvent(event);
+      setError("");
+      return;
+    }
+
+    submitSelection(event._id);
+  };
+
+  const submitSelection = async (eventId) => {
     setError("");
     setSelectingId(eventId);
 
@@ -69,9 +103,24 @@ function EventSelectionPage() {
       await selectEvent(eventId);
       navigate(getDashboardPath(user.role), { replace: true });
     } catch (requestError) {
-      setError(requestError.message);
+      if (
+        requestError.status === 403 &&
+        Number.isFinite(requestError.data?.remainingSeconds)
+      ) {
+        setError(
+          `You can switch events in ${formatDuration(requestError.data.remainingSeconds)}.`,
+        );
+      } else {
+        setError(requestError.message);
+      }
       setSelectingId("");
     }
+  };
+
+  const confirmSelection = () => {
+    if (!pendingEvent) return;
+    setPendingEvent(null);
+    submitSelection(pendingEvent._id);
   };
 
   const handleLogout = () => {
@@ -147,6 +196,10 @@ function EventSelectionPage() {
             {filteredEvents.map((event) => {
               const unavailable = ["completed", "cancelled"].includes(event.status);
               const isSelected = selectedEvent?._id === event._id;
+              const switchDisabled =
+                switchLocked &&
+                !isSelected &&
+                !correctionWindowOpen;
 
               return (
                 <article
@@ -193,8 +246,12 @@ function EventSelectionPage() {
                   <Button
                     className="mt-6 w-full"
                     variant={isSelected ? "outline" : "default"}
-                    disabled={unavailable || selectingId === event._id}
-                    onClick={() => handleSelect(event._id)}
+                    disabled={
+                      unavailable ||
+                      Boolean(selectingId) ||
+                      switchDisabled
+                    }
+                    onClick={() => handleSelect(event)}
                   >
                     {selectingId === event._id && (
                       <LoaderCircle className="size-4 animate-spin" />
@@ -211,8 +268,65 @@ function EventSelectionPage() {
           </div>
         )}
       </section>
+
+      {pendingEvent && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="event-switch-title"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <h2
+              id="event-switch-title"
+              className="text-xl font-bold text-slate-950"
+            >
+              Confirm event selection
+            </h2>
+            <p className="mt-3 text-sm text-slate-600">
+              Switch to <span className="font-semibold">{pendingEvent.name}</span>?
+            </p>
+            <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+              After confirming, you cannot switch event for 6 hours. One
+              correction is allowed within 5 minutes if no report or SOS is
+              submitted.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={Boolean(selectingId)}
+                onClick={() => setPendingEvent(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={Boolean(selectingId)}
+                onClick={confirmSelection}
+              >
+                {selectingId ? (
+                  <LoaderCircle className="size-4 animate-spin" />
+                ) : null}
+                Confirm event
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
+}
+
+function formatDuration(totalSeconds) {
+  const seconds = Math.max(0, Math.ceil(totalSeconds));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainingSeconds = seconds % 60;
+
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${remainingSeconds}s`;
+  return `${remainingSeconds}s`;
 }
 
 export default EventSelectionPage;

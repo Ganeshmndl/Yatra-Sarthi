@@ -8,6 +8,7 @@ import {
   getDashboard,
   getEvents,
   getUsers,
+  resetUserEventLock,
   updateEvent,
   updateUser,
 } from "../controllers/adminController.js";
@@ -27,6 +28,7 @@ router.use(protect, requireAdmin);
 
 router.get("/dashboard", getDashboard);
 router.get("/users", getUsers);
+router.patch("/users/:id/reset-event-lock", resetUserEventLock);
 router.patch("/users/:id", updateUser);
 router.delete("/users/:id", deleteUser);
 router.get("/committees", getCommittees);

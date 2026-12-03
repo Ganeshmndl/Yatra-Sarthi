@@ -252,6 +252,34 @@ const updateUser = async (req, res) => {
   res.json({ user });
 };
 
+const resetUserEventLock = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(400);
+    throw new Error("Invalid user ID");
+  }
+
+  const user = await User.findByIdAndUpdate(
+    req.params.id,
+    {
+      $set: {
+        eventSelectedAt: null,
+        nextEventSwitchAt: null,
+        eventSwitchCorrectionUsed: false,
+      },
+    },
+    { new: true, runValidators: true },
+  )
+    .select("-password")
+    .populate("eventId", "name");
+
+  if (!user) {
+    res.status(404);
+    throw new Error("User not found");
+  }
+
+  res.json({ user });
+};
+
 const deleteUser = async (req, res) => {
   if (req.params.id === req.user._id.toString()) {
     res.status(400);
@@ -376,6 +404,7 @@ export {
   getDashboard,
   getEvents,
   getUsers,
+  resetUserEventLock,
   updateEvent,
   updateUser,
 };

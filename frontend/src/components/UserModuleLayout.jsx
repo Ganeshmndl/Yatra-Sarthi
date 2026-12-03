@@ -8,6 +8,7 @@ import {
   Siren,
   UsersRound,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import NotificationBell from "@/components/NotificationBell";
 import ProfileMenu from "@/components/ProfileMenu";
@@ -24,6 +25,22 @@ const navItems = [
 
 function UserModuleLayout({ title, description, actions, children }) {
   const { selectedEvent, user } = useAuth();
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(intervalId);
+  }, []);
+
+  const nextEventSwitchAt =
+    user?.role === "user" ? Date.parse(user.nextEventSwitchAt || "") : NaN;
+  const switchAvailableAt =
+    Number.isFinite(nextEventSwitchAt) && nextEventSwitchAt > now
+      ? new Intl.DateTimeFormat("en", {
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(nextEventSwitchAt)
+      : null;
 
   return (
     <main className="w-full min-h-screen bg-[#f7f8fa]">
@@ -64,11 +81,23 @@ function UserModuleLayout({ title, description, actions, children }) {
           <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
             <Link
               to="/select-event"
-              className="flex max-w-20 items-center gap-2 overflow-hidden rounded-lg border border-slate-200 px-2 py-2 text-xs font-semibold text-slate-600 hover:border-slate-300 sm:max-w-56 sm:px-3"
+              title={
+                switchAvailableAt
+                  ? `Event switch available at ${switchAvailableAt}`
+                  : "Select an event"
+              }
+              className="flex max-w-36 items-center gap-2 overflow-hidden rounded-lg border border-slate-200 px-2 py-2 text-xs font-semibold text-slate-600 hover:border-slate-300 sm:max-w-56 sm:px-3"
             >
               <BellRing className="size-4 shrink-0 text-brand-600" />
-              <span className="truncate whitespace-nowrap">
-                {selectedEvent.name}
+              <span className="flex min-w-0 flex-col items-start">
+                <span className="max-w-full truncate whitespace-nowrap">
+                  {selectedEvent.name}
+                </span>
+                {switchAvailableAt && (
+                  <span className="whitespace-nowrap text-[9px] font-medium leading-3 text-amber-700">
+                    Switch at {switchAvailableAt}
+                  </span>
+                )}
               </span>
               <ChevronDown className="size-3.5 shrink-0" />
             </Link>

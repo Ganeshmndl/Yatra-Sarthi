@@ -175,6 +175,19 @@ function AdminDashboard() {
     await loadAll();
   };
 
+  const resetUserEventLock = async (user) => {
+    const data = await apiRequest(
+      `/admin/users/${user._id}/reset-event-lock`,
+      {
+        method: "PATCH",
+        headers: authHeaders,
+      },
+    );
+    setUsers((current) =>
+      current.map((item) => (item._id === user._id ? data.user : item)),
+    );
+  };
+
   const deleteUser = async (user) => {
     if (!window.confirm(`Delete ${user.name}?`)) return;
     await apiRequest(`/admin/users/${user._id}`, {
@@ -388,6 +401,7 @@ function AdminDashboard() {
               search={search}
               setSearch={setSearch}
               updateUser={updateUser}
+              resetUserEventLock={resetUserEventLock}
               deleteUser={deleteUser}
             />
           )}
@@ -1302,6 +1316,7 @@ function UsersPanel({
   users,
   events,
   updateUser,
+  resetUserEventLock,
   deleteUser,
 }) {
   const { user: currentUser } = useAuth();
@@ -1309,6 +1324,14 @@ function UsersPanel({
   const [eventFilter, setEventFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [actionFeedback, setActionFeedback] = useState(null);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(intervalId);
+  }, []);
+
   const roleLabels = {
     user: "User",
     committee: "Committee",
@@ -1375,6 +1398,30 @@ function UsersPanel({
       updateUser(user, { role });
     }
   };
+  const handleResetEventLock = async (event, user) => {
+    closeActionMenu(event);
+    if (
+      !window.confirm(
+        `Reset the event switch lock for ${user.name}? They will be able to switch events immediately.`,
+      )
+    ) {
+      return;
+    }
+
+    setActionFeedback(null);
+    try {
+      await resetUserEventLock(user);
+      setActionFeedback({
+        type: "success",
+        message: `Event switch lock reset for ${user.name}.`,
+      });
+    } catch (requestError) {
+      setActionFeedback({
+        type: "error",
+        message: requestError.message,
+      });
+    }
+  };
 
   return (
     <Card className="shadow-sm">
@@ -1392,6 +1439,18 @@ function UsersPanel({
               />
             </div>
           </div>
+          {actionFeedback && (
+            <p
+              role={actionFeedback.type === "error" ? "alert" : "status"}
+              className={`text-sm ${
+                actionFeedback.type === "error"
+                  ? "text-red-600"
+                  : "text-emerald-700"
+              }`}
+            >
+              {actionFeedback.message}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter by role">
             {[
               ["all", "All accounts"],
@@ -1469,6 +1528,13 @@ function UsersPanel({
                   currentUser?.role === "admin" &&
                   currentUser?._id === user._id;
                 const userEventId = user.eventId?._id || user.eventId || "";
+                const nextEventSwitchAt = Date.parse(
+                  user.nextEventSwitchAt || "",
+                );
+                const hasFutureEventLock =
+                  user.role === "user" &&
+                  Number.isFinite(nextEventSwitchAt) &&
+                  nextEventSwitchAt > now;
 
                 return (
                 <tr key={user._id}>
@@ -1555,6 +1621,17 @@ function UsersPanel({
                         >
                           {user.isActive ? "Disable" : "Enable"}
                         </button>
+                        {hasFutureEventLock && (
+                          <button
+                            type="button"
+                            onClick={(event) =>
+                              handleResetEventLock(event, user)
+                            }
+                            className="block w-full rounded-md px-2 py-1.5 text-left text-sm text-amber-700 hover:bg-amber-50"
+                          >
+                            Reset event lock
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={isOwnAdmin}

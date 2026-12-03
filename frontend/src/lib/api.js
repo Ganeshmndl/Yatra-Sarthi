@@ -13,7 +13,12 @@ const apiRequest = async (path, options = {}) => {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.message || "Something went wrong. Please try again.");
+    const error = new Error(
+      data.message || "Something went wrong. Please try again.",
+    );
+    error.status = response.status;
+    error.data = data;
+    throw error;
   }
 
   return data;

@@ -7,16 +7,35 @@ import mongoose from "mongoose";
 process.env.NODE_ENV = "test";
 process.env.JWT_SECRET = "test-secret-that-is-long-enough-for-auth-tests";
 
-const [{ app }, { default: Event }, { default: User }, roleMiddleware] =
-  await Promise.all([
+const [
+  { app },
+  { default: Event },
+  { default: User },
+  roleMiddleware,
+  { default: MissingReport },
+  { default: FoundReport },
+  { default: SOSRequest },
+] = await Promise.all([
   import("../server.js"),
   import("../models/Event.js"),
   import("../models/User.js"),
   import("../middleware/roleMiddleware.js"),
-  ]);
+  import("../models/MissingReport.js"),
+  import("../models/FoundReport.js"),
+  import("../models/SOSRequest.js"),
+]);
 
 const users = new Map();
 const events = new Map();
+const activityRecords = {
+  missing: [],
+  found: [],
+  sos: [],
+};
+const matchesActivityQuery = (record, query) =>
+  record.userId.toString() === query.userId.toString() &&
+  record.eventId.toString() === query.eventId.toString() &&
+  record.createdAt > query.createdAt.$gt;
 const originalMethods = {
   eventCreate: Event.create,
   eventDelete: Event.findByIdAndDelete,
@@ -27,6 +46,9 @@ const originalMethods = {
   userFindById: User.findById,
   userFindOne: User.findOne,
   userUpdateMany: User.updateMany,
+  missingReportExists: MissingReport.exists,
+  foundReportExists: FoundReport.exists,
+  sosRequestExists: SOSRequest.exists,
 };
 
 const makeQuery = (value) => ({
@@ -79,6 +101,18 @@ Event.findByIdAndDelete = async (id) => {
   events.delete(id.toString());
   return event || null;
 };
+MissingReport.exists = async (query) =>
+  activityRecords.missing.find((record) =>
+    matchesActivityQuery(record, query),
+  ) || null;
+FoundReport.exists = async (query) =>
+  activityRecords.found.find((record) =>
+    matchesActivityQuery(record, query),
+  ) || null;
+SOSRequest.exists = async (query) =>
+  activityRecords.sos.find((record) =>
+    matchesActivityQuery(record, query),
+  ) || null;
 
 let server;
 let baseUrl;
@@ -99,6 +133,9 @@ after(async () => {
   User.findById = originalMethods.userFindById;
   User.findOne = originalMethods.userFindOne;
   User.updateMany = originalMethods.userUpdateMany;
+  MissingReport.exists = originalMethods.missingReportExists;
+  FoundReport.exists = originalMethods.foundReportExists;
+  SOSRequest.exists = originalMethods.sosRequestExists;
   await new Promise((resolve) => server.close(resolve));
 });
 
@@ -398,4 +435,274 @@ test("event selection persists on the user and deletion clears the relation", as
   });
   assert.equal(deleted.response.status, 200);
   assert.equal(user.eventId, null);
+});
+
+test("user event selection starts cooldown, permits one correction, and blocks further switches", async () => {
+  const user = users.get("test@example.com");
+  user.eventId = null;
+  user.eventSelectedAt = null;
+  user.nextEventSwitchAt = null;
+  user.eventSwitchCorrectionUsed = false;
+  const userToken = jwt.sign(
+    { id: user._id.toString(), role: user.role },
+    process.env.JWT_SECRET,
+  );
+  const [firstEvent, correctedEvent, blockedEvent] = await Promise.all(
+    ["First Event", "Corrected Event", "Blocked Event"].map((name) =>
+      Event.create({ name, status: "active" }),
+    ),
+  );
+
+  const firstSelection = await request("/api/auth/select-event", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${userToken}` },
+    body: JSON.stringify({ eventId: firstEvent._id.toString() }),
+  });
+  assert.equal(firstSelection.response.status, 200);
+  assert.equal(firstSelection.body.user.eventId, firstEvent._id.toString());
+  assert.equal(firstSelection.body.user.eventSwitchCorrectionUsed, false);
+  const initialSelectedAt = new Date(
+    firstSelection.body.user.eventSelectedAt,
+  ).getTime();
+  const initialSwitchAt = new Date(
+    firstSelection.body.user.nextEventSwitchAt,
+  ).getTime();
+  assert.ok(initialSwitchAt - initialSelectedAt >= 6 * 60 * 60 * 1000 - 1000);
+  assert.ok(initialSwitchAt - initialSelectedAt <= 6 * 60 * 60 * 1000 + 1000);
+
+  const correction = await request("/api/auth/select-event", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${userToken}` },
+    body: JSON.stringify({ eventId: correctedEvent._id.toString() }),
+  });
+  assert.equal(correction.response.status, 200);
+  assert.equal(correction.body.user.eventId, correctedEvent._id.toString());
+  assert.equal(correction.body.user.eventSwitchCorrectionUsed, true);
+  const correctionSelectedAt = new Date(
+    correction.body.user.eventSelectedAt,
+  ).getTime();
+  const correctionSwitchAt = new Date(
+    correction.body.user.nextEventSwitchAt,
+  ).getTime();
+  assert.ok(correctionSelectedAt >= initialSelectedAt);
+  assert.ok(
+    correctionSwitchAt - correctionSelectedAt >=
+      6 * 60 * 60 * 1000 - 1000,
+  );
+  assert.ok(
+    correctionSwitchAt - correctionSelectedAt <=
+      6 * 60 * 60 * 1000 + 1000,
+  );
+
+  const blocked = await request("/api/auth/select-event", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${userToken}` },
+    body: JSON.stringify({ eventId: blockedEvent._id.toString() }),
+  });
+  assert.equal(blocked.response.status, 403);
+  assert.equal(
+    blocked.body.nextEventSwitchAt,
+    correction.body.user.nextEventSwitchAt,
+  );
+  assert.ok(blocked.body.remainingSeconds > 0);
+
+  const continueSelection = await request("/api/auth/select-event", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${userToken}` },
+    body: JSON.stringify({ eventId: correctedEvent._id.toString() }),
+  });
+  assert.equal(continueSelection.response.status, 200);
+  assert.equal(
+    continueSelection.body.user.eventSelectedAt,
+    correction.body.user.eventSelectedAt,
+  );
+  assert.equal(
+    continueSelection.body.user.nextEventSwitchAt,
+    correction.body.user.nextEventSwitchAt,
+  );
+
+  const currentUser = await request("/api/auth/me", {
+    headers: { Authorization: `Bearer ${userToken}` },
+  });
+  assert.equal(currentUser.body.user.eventSwitchCorrectionUsed, true);
+  assert.equal(currentUser.body.user.eventSelectedAt, correction.body.user.eventSelectedAt);
+  assert.equal(
+    currentUser.body.user.nextEventSwitchAt,
+    correction.body.user.nextEventSwitchAt,
+  );
+});
+
+test("users with a legacy event selection can switch once and start cooldown timers", async () => {
+  const user = await User.create({
+    name: "Legacy User",
+    email: "legacy@example.com",
+    password: "secret123",
+  });
+  const [currentEvent, nextEvent] = await Promise.all(
+    ["Legacy Event", "New Event"].map((name) =>
+      Event.create({ name, status: "active" }),
+    ),
+  );
+  user.eventId = currentEvent._id;
+  user.eventSelectedAt = null;
+  user.nextEventSwitchAt = null;
+  user.eventSwitchCorrectionUsed = false;
+  const token = jwt.sign(
+    { id: user._id.toString(), role: user.role },
+    process.env.JWT_SECRET,
+  );
+
+  const selected = await request("/api/auth/select-event", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ eventId: nextEvent._id.toString() }),
+  });
+
+  assert.equal(selected.response.status, 200);
+  assert.equal(selected.body.user.eventId, nextEvent._id.toString());
+  assert.ok(selected.body.user.eventSelectedAt);
+  assert.ok(selected.body.user.nextEventSwitchAt);
+  assert.equal(selected.body.user.eventSwitchCorrectionUsed, false);
+});
+
+test("reports and SOS submissions prevent the event correction", async () => {
+  const user = users.get("test@example.com");
+  const currentEvent = await Event.create({
+    name: "Activity Event",
+    status: "active",
+  });
+  const targetEvents = await Promise.all(
+    ["Missing Activity Target", "Found Activity Target", "SOS Activity Target"].map(
+      (name) => Event.create({ name, status: "active" }),
+    ),
+  );
+  user.eventId = currentEvent._id;
+  const userToken = jwt.sign(
+    { id: user._id.toString(), role: user.role },
+    process.env.JWT_SECRET,
+  );
+
+  const activityTypes = [
+    ["missing", "MissingReport"],
+    ["found", "FoundReport"],
+    ["sos", "SOSRequest"],
+  ];
+  for (let index = 0; index < activityTypes.length; index += 1) {
+    for (const records of Object.values(activityRecords)) records.length = 0;
+    user.eventSelectedAt = new Date(Date.now() - 1000);
+    user.nextEventSwitchAt = new Date(Date.now() + 6 * 60 * 60 * 1000);
+    user.eventSwitchCorrectionUsed = false;
+    const [activityType, activityLabel] = activityTypes[index];
+    activityRecords[activityType].push({
+      userId: user._id,
+      eventId: currentEvent._id,
+      createdAt: new Date(),
+      type: activityLabel,
+    });
+
+    const response = await request("/api/auth/select-event", {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ eventId: targetEvents[index]._id.toString() }),
+    });
+
+    assert.equal(response.response.status, 403, `${activityLabel} should block correction`);
+    assert.equal(response.body.remainingSeconds > 0, true);
+    assert.equal(user.eventId.toString(), currentEvent._id.toString());
+  }
+});
+
+test("admin can reset a user's event lock without clearing the selected event", async () => {
+  const user = users.get("test@example.com");
+  const admin = users.get("admin@example.com");
+  const selectedEvent = await Event.create({
+    name: "Locked Event",
+    status: "active",
+  });
+  const nextEvent = await Event.create({
+    name: "Next Event",
+    status: "active",
+  });
+  user.eventId = selectedEvent._id;
+  user.eventSelectedAt = new Date(Date.now() - 60 * 60 * 1000);
+  user.nextEventSwitchAt = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  user.eventSwitchCorrectionUsed = true;
+
+  const adminToken = jwt.sign(
+    { id: admin._id.toString(), role: admin.role },
+    process.env.JWT_SECRET,
+  );
+  const userToken = jwt.sign(
+    { id: user._id.toString(), role: user.role },
+    process.env.JWT_SECRET,
+  );
+  const originalFind = User.find;
+  const originalFindByIdAndUpdate = User.findByIdAndUpdate;
+
+  User.find = () => ({
+    select() {
+      return this;
+    },
+    populate() {
+      return this;
+    },
+    sort: async () => [...users.values()],
+  });
+  User.findByIdAndUpdate = (id, updates) => {
+    const updatedUser = [...users.values()].find(
+      (candidate) => candidate._id.toString() === id.toString(),
+    );
+    if (updatedUser) Object.assign(updatedUser, updates.$set);
+    return {
+      select() {
+        return this;
+      },
+      populate() {
+        return this;
+      },
+      then(resolve, reject) {
+        return Promise.resolve(updatedUser).then(resolve, reject);
+      },
+    };
+  };
+
+  try {
+    const listed = await request("/api/admin/users", {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const listedUser = listed.body.users.find(
+      (listedItem) => listedItem._id === user._id.toString(),
+    );
+    assert.equal(
+      listedUser.nextEventSwitchAt,
+      user.nextEventSwitchAt.toISOString(),
+    );
+
+    const reset = await request(
+      `/api/admin/users/${user._id}/reset-event-lock`,
+      {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${adminToken}` },
+      },
+    );
+    assert.equal(reset.response.status, 200);
+    assert.equal(reset.body.user.eventId, selectedEvent._id.toString());
+    assert.equal(reset.body.user.eventSelectedAt, null);
+    assert.equal(reset.body.user.nextEventSwitchAt, null);
+    assert.equal(reset.body.user.eventSwitchCorrectionUsed, false);
+
+    const switched = await request("/api/auth/select-event", {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ eventId: nextEvent._id.toString() }),
+    });
+    assert.equal(switched.response.status, 200);
+    assert.equal(switched.body.user.eventId, nextEvent._id.toString());
+    assert.equal(switched.body.user.eventSwitchCorrectionUsed, false);
+    assert.ok(switched.body.user.eventSelectedAt);
+    assert.ok(switched.body.user.nextEventSwitchAt);
+  } finally {
+    User.find = originalFind;
+    User.findByIdAndUpdate = originalFindByIdAndUpdate;
+  }
 });
