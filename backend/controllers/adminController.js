@@ -10,7 +10,58 @@ import { deleteCloudinaryPhoto, uploadedPhoto } from "../utils/recordHelpers.js"
 const roles = ["user", "committee", "admin"];
 const eventStatuses = ["upcoming", "active", "completed"];
 
-const serializeEventPayload = (body) => {
+const parseBoundaryPoints = (value, res) => {
+  let points = value;
+  if (typeof points === "string") {
+    try {
+      points = JSON.parse(points);
+    } catch {
+      res.status(400);
+      throw new Error("boundaryPoints must be a valid JSON array");
+    }
+  }
+
+  if (!Array.isArray(points)) {
+    res.status(400);
+    throw new Error("boundaryPoints must be an array");
+  }
+  if (points.length === 0) return [];
+  if (points.length < 3 || points.length > 100) {
+    res.status(400);
+    throw new Error("boundaryPoints must contain between 3 and 100 points");
+  }
+
+  return points.map((point) => {
+    const latitudeValue = point?.latitude;
+    const longitudeValue = point?.longitude;
+    const isNumericValue = (coordinate) =>
+      typeof coordinate === "number" ||
+      (typeof coordinate === "string" && coordinate.trim() !== "");
+    const latitude = Number(latitudeValue);
+    const longitude = Number(longitudeValue);
+
+    if (
+      !point ||
+      typeof point !== "object" ||
+      Array.isArray(point) ||
+      !isNumericValue(latitudeValue) ||
+      !isNumericValue(longitudeValue) ||
+      !Number.isFinite(latitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      !Number.isFinite(longitude) ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      res.status(400);
+      throw new Error("boundaryPoints must contain valid latitude/longitude coordinates");
+    }
+
+    return { latitude, longitude };
+  });
+};
+
+const serializeEventPayload = (body, res) => {
   const payload = {};
   for (const field of ["name", "province", "district", "venue", "description"]) {
     if (body[field] !== undefined) payload[field] = String(body[field]).trim();
@@ -26,6 +77,9 @@ const serializeEventPayload = (body) => {
           .split(",")
           .filter(Boolean);
     payload.committeeIds = [...new Set(raw.map(String))];
+  }
+  if (body.boundaryPoints !== undefined) {
+    payload.boundaryPoints = parseBoundaryPoints(body.boundaryPoints, res);
   }
   return payload;
 };
@@ -239,7 +293,7 @@ const getEvents = async (_req, res) => {
 };
 
 const createEvent = async (req, res) => {
-  const payload = serializeEventPayload(req.body);
+  const payload = serializeEventPayload(req.body, res);
   validateEventPayload(payload, true, res);
   const photo = uploadedPhoto(req.file);
   if (photo) payload.banner = photo;
@@ -259,7 +313,7 @@ const updateEvent = async (req, res) => {
     res.status(404);
     throw new Error("Event not found");
   }
-  const payload = serializeEventPayload(req.body);
+  const payload = serializeEventPayload(req.body, res);
   validateEventPayload(payload, false, res);
   const oldBanner = event.banner?.toObject?.() || event.banner;
   Object.assign(event, payload);

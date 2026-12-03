@@ -1,5 +1,23 @@
 import mongoose from "mongoose";
 
+const boundaryPointSchema = new mongoose.Schema(
+  {
+    latitude: {
+      type: Number,
+      required: true,
+      min: -90,
+      max: 90,
+    },
+    longitude: {
+      type: Number,
+      required: true,
+      min: -180,
+      max: 180,
+    },
+  },
+  { _id: false },
+);
+
 const eventSchema = new mongoose.Schema({
   name: {
     type: String,
@@ -60,6 +78,10 @@ const eventSchema = new mongoose.Schema({
       ref: "User",
     },
   ],
+  boundaryPoints: {
+    type: [boundaryPointSchema],
+    default: [],
+  },
   createdAt: {
     type: Date,
     default: Date.now,

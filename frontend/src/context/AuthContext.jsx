@@ -28,6 +28,12 @@ function AuthProvider({ children }) {
     setSelectedEvent(null);
   }, []);
 
+  const updateUserProfile = useCallback((profileUser) => {
+    setUser((currentUser) =>
+      currentUser ? { ...currentUser, ...profileUser } : profileUser,
+    );
+  }, []);
+
   const loadUser = useCallback(async () => {
     const storedToken = localStorage.getItem(TOKEN_KEY);
 
@@ -139,6 +145,7 @@ function AuthProvider({ children }) {
       register,
       selectEvent,
       loadUser,
+      updateUserProfile,
     }),
     [
       loadUser,
@@ -149,6 +156,7 @@ function AuthProvider({ children }) {
       selectEvent,
       selectedEvent,
       token,
+      updateUserProfile,
       user,
     ],
   );

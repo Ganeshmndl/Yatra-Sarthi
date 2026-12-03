@@ -2,12 +2,18 @@ import mongoose from "mongoose";
 import Event from "../models/Event.js";
 import User from "../models/User.js";
 import generateToken from "../utils/generateToken.js";
+import {
+  deleteCloudinaryPhoto,
+  uploadedPhoto,
+} from "../utils/recordHelpers.js";
 
 const serializeUser = (user) => ({
   id: user._id.toString(),
   name: user.name,
   email: user.email,
   role: user.role,
+  userCode: user.userCode,
+  profileImage: user.profileImage || null,
   eventId: user.eventId ? user.eventId.toString() : null,
   isActive: user.isActive,
   createdAt: user.createdAt,
@@ -66,6 +72,44 @@ const getCurrentUser = async (req, res) => {
   res.status(200).json({ user: serializeUser(req.user) });
 };
 
+const updateProfile = async (req, res) => {
+  const invalidFields = Object.keys(req.body).filter(
+    (field) => field !== "name",
+  );
+  const hasName = req.body.name !== undefined;
+  const updatedName =
+    typeof req.body.name === "string" ? req.body.name.trim() : null;
+  if (
+    invalidFields.length > 0 ||
+    (!hasName && !req.file) ||
+    (hasName &&
+      (!updatedName || updatedName.length > 80))
+  ) {
+    await deleteCloudinaryPhoto(uploadedPhoto(req.file));
+    res.status(400);
+    throw new Error("Only a valid name and profile image can be updated");
+  }
+
+  const previousImage =
+    req.user.profileImage?.toObject?.() || req.user.profileImage;
+  const nextImage = uploadedPhoto(req.file);
+  if (hasName) req.user.name = updatedName;
+  if (nextImage) req.user.profileImage = nextImage;
+
+  try {
+    await req.user.save();
+  } catch (error) {
+    await deleteCloudinaryPhoto(nextImage);
+    throw error;
+  }
+
+  if (nextImage && previousImage?.publicId !== nextImage.publicId) {
+    await deleteCloudinaryPhoto(previousImage);
+  }
+
+  res.status(200).json({ user: serializeUser(req.user) });
+};
+
 const selectEvent = async (req, res) => {
   const { eventId } = req.body;
 
@@ -95,4 +139,10 @@ const selectEvent = async (req, res) => {
   });
 };
 
-export { getCurrentUser, loginUser, registerUser, selectEvent };
+export {
+  getCurrentUser,
+  loginUser,
+  registerUser,
+  selectEvent,
+  updateProfile,
+};

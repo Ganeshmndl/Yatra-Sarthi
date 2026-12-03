@@ -1,4 +1,11 @@
-import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
+import {
+  MapContainer,
+  TileLayer,
+  Marker,
+  Polygon,
+  Popup,
+  useMap,
+} from "react-leaflet";
 import { LoaderCircle, MapPin } from "lucide-react";
 import { useContext, useEffect, useState, useRef } from "react";
 import CommitteeLayout from "../components/CommitteeLayout";
@@ -12,21 +19,31 @@ import { Card, CardContent } from "../components/ui/card";
 import L from "leaflet";
 import { LOCATION_META, getLocationIcon } from "../lib/mapIcons";
 
-function MapBoundsController({ locations }) {
+function MapBoundsController({ locations, boundaryPoints }) {
   const map = useMap();
 
   useEffect(() => {
-    if (locations.length === 0) return;
+    const positions = [
+      ...locations.map((location) => [
+        Number(location.latitude),
+        Number(location.longitude),
+      ]),
+      ...boundaryPoints.map((point) => [
+        Number(point.latitude),
+        Number(point.longitude),
+      ]),
+    ].filter(([latitude, longitude]) =>
+      Number.isFinite(latitude) && Number.isFinite(longitude),
+    );
 
-    if (locations.length === 1) {
-      map.setView([locations[0].latitude, locations[0].longitude], 16);
+    if (positions.length === 0) return;
+
+    if (positions.length === 1) {
+      map.setView(positions[0], 16);
     } else {
-      const bounds = L.latLngBounds(
-        locations.map((loc) => [loc.latitude, loc.longitude])
-      );
-      map.fitBounds(bounds, { padding: [50, 50] });
+      map.fitBounds(L.latLngBounds(positions), { padding: [50, 50] });
     }
-  }, [locations, map]);
+  }, [boundaryPoints, locations, map]);
 
   return null;
 }
@@ -48,6 +65,10 @@ function CommitteeMapContent() {
     error: eventsError,
   } = useContext(CommitteeEventContext);
   const [locations, setLocations] = useState([]);
+  const [eventBoundary, setEventBoundary] = useState({
+    eventId: "",
+    points: [],
+  });
   const [locationsEventId, setLocationsEventId] = useState("");
   const [activeLocationId, setActiveLocationId] = useState(null);
   const [counts, setCounts] = useState({
@@ -59,6 +80,8 @@ function CommitteeMapContent() {
   const [loading, setLoading] = useState(false);
   const [dataError, setDataError] = useState("");
   const markerRefs = useRef({});
+  const visibleBoundaryPoints =
+    eventBoundary.eventId === committeeEventId ? eventBoundary.points : [];
   const visibleLocations =
     locationsEventId === committeeEventId ? locations : [];
   const visibleCounts =
@@ -108,6 +131,49 @@ function CommitteeMapContent() {
       })
       .finally(() => {
         if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [committeeEventId, eventsError, eventsLoading, token]);
+
+  useEffect(() => {
+    let active = true;
+    setEventBoundary({ eventId: "", points: [] });
+
+    if (eventsLoading || eventsError || !committeeEventId) {
+      return () => {
+        active = false;
+      };
+    }
+
+    apiRequest(`/events/${committeeEventId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((data) => {
+        if (!active) return;
+        const points = Array.isArray(data.event?.boundaryPoints)
+          ? data.event.boundaryPoints.reduce((validPoints, point) => {
+              const latitude = Number(point?.latitude);
+              const longitude = Number(point?.longitude);
+              if (
+                Number.isFinite(latitude) &&
+                latitude >= -90 &&
+                latitude <= 90 &&
+                Number.isFinite(longitude) &&
+                longitude >= -180 &&
+                longitude <= 180
+              ) {
+                validPoints.push({ latitude, longitude });
+              }
+              return validPoints;
+            }, [])
+          : [];
+        setEventBoundary({ eventId: committeeEventId, points });
+      })
+      .catch((error) => {
+        if (active) console.error(error);
       });
 
     return () => {
@@ -259,11 +325,28 @@ function CommitteeMapContent() {
               zoom={16}
               style={{ height: "100%", width: "100%" }}
             >
-              <MapBoundsController locations={visibleLocations} />
+              <MapBoundsController
+                locations={visibleLocations}
+                boundaryPoints={visibleBoundaryPoints}
+              />
               <TileLayer
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
+              {visibleBoundaryPoints.length >= 3 && (
+                <Polygon
+                  positions={visibleBoundaryPoints.map((point) => [
+                    point.latitude,
+                    point.longitude,
+                  ])}
+                  pathOptions={{
+                    color: "#2563eb",
+                    fillOpacity: 0,
+                    dashArray: "6 8",
+                    weight: 2,
+                  }}
+                />
+              )}
               {visibleLocations.map((loc) => (
                 <Marker
                   key={loc._id}

@@ -1,23 +1,16 @@
 import {
   CalendarDays,
   HeartHandshake,
-  LogOut,
   MapPin,
   ShieldCheck,
   UserRound,
 } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
-import { Button } from "@/components/ui/button";
+import { Link } from "react-router-dom";
+import ProfileMenu from "@/components/ProfileMenu";
 import useAuth from "@/hooks/useAuth";
 
 function DashboardLayout({ title, description }) {
-  const { logout, selectedEvent, user } = useAuth();
-  const navigate = useNavigate();
-
-  const handleLogout = () => {
-    logout();
-    navigate("/", { replace: true });
-  };
+  const { selectedEvent, user } = useAuth();
 
   return (
     <main className="w-full min-h-screen bg-slate-50">
@@ -34,14 +27,7 @@ function DashboardLayout({ title, description }) {
               Crowd<span className="text-brand-600">Care</span>
             </span>
           </Link>
-          <Button
-            variant="outline"
-            className="shrink-0 whitespace-nowrap"
-            onClick={handleLogout}
-          >
-            <LogOut className="size-4" />
-            Logout
-          </Button>
+          <ProfileMenu />
         </div>
       </header>
 

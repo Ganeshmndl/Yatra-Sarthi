@@ -1,7 +1,33 @@
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 
+const USER_CODE_COUNTER_ID = "userCode";
+const userCodeCounterSchema = new mongoose.Schema(
+  {
+    _id: { type: String, required: true },
+    sequence: { type: Number, required: true },
+  },
+  { versionKey: false },
+);
+const UserCodeCounter =
+  mongoose.models.UserCodeCounter ||
+  mongoose.model("UserCodeCounter", userCodeCounterSchema);
+
+const profileImageSchema = new mongoose.Schema(
+  {
+    url: { type: String, required: true },
+    publicId: { type: String, required: true },
+  },
+  { _id: false },
+);
+
 const userSchema = new mongoose.Schema({
+  userCode: {
+    type: String,
+    unique: true,
+    sparse: true,
+    index: true,
+  },
   name: {
     type: String,
     required: [true, "Name is required"],
@@ -15,6 +41,10 @@ const userSchema = new mongoose.Schema({
     lowercase: true,
     trim: true,
     match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Enter a valid email address"],
+  },
+  profileImage: {
+    type: profileImageSchema,
+    default: undefined,
   },
   password: {
     type: String,
@@ -44,12 +74,19 @@ const userSchema = new mongoose.Schema({
   },
 });
 
-userSchema.pre("save", async function hashPassword() {
-  if (!this.isModified("password")) {
-    return;
+userSchema.pre("save", async function assignUserCodeAndHashPassword() {
+  if (!this.userCode) {
+    const counter = await UserCodeCounter.findOneAndUpdate(
+      { _id: USER_CODE_COUNTER_ID },
+      { $inc: { sequence: 1 } },
+      { new: true, upsert: true },
+    );
+    this.userCode = `YS-${String(counter.sequence).padStart(6, "0")}`;
   }
 
-  this.password = await bcrypt.hash(this.password, 12);
+  if (this.isModified("password")) {
+    this.password = await bcrypt.hash(this.password, 12);
+  }
 });
 
 userSchema.methods.comparePassword = function comparePassword(candidatePassword) {
@@ -65,4 +102,5 @@ userSchema.set("toJSON", {
 
 const User = mongoose.model("User", userSchema);
 
+export { USER_CODE_COUNTER_ID, UserCodeCounter };
 export default User;

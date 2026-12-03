@@ -198,6 +198,55 @@ test("login validates credentials and returns a reusable JWT", async () => {
   assert.equal(currentUser.body.user.email, "test@example.com");
 });
 
+test("profile exposes identity fields and only permits name changes", async () => {
+  const user = users.get("test@example.com");
+  user.userCode = "YS-000001";
+  user.profileImage = {
+    url: "https://example.invalid/profile.jpg",
+    publicId: "crowdcare/profile-test",
+  };
+  const token = jwt.sign(
+    { id: user._id.toString(), role: user.role },
+    process.env.JWT_SECRET,
+  );
+  const headers = { Authorization: `Bearer ${token}` };
+
+  const currentUser = await request("/api/auth/me", { headers });
+  assert.equal(currentUser.body.user.userCode, "YS-000001");
+  assert.equal(
+    currentUser.body.user.profileImage.url,
+    "https://example.invalid/profile.jpg",
+  );
+
+  const updated = await request("/api/auth/profile", {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({ name: "Updated Test User" }),
+  });
+  assert.equal(updated.response.status, 200);
+  assert.equal(updated.body.user.name, "Updated Test User");
+  assert.equal(updated.body.user.userCode, "YS-000001");
+  assert.equal("password" in updated.body.user, false);
+
+  const forbidden = await request("/api/auth/profile", {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({
+      name: "Privileged User",
+      email: "changed@example.com",
+      userCode: "YS-999999",
+      role: "admin",
+      isActive: false,
+    }),
+  });
+  assert.equal(forbidden.response.status, 400);
+  assert.equal(user.name, "Updated Test User");
+  assert.equal(user.email, "test@example.com");
+  assert.equal(user.userCode, "YS-000001");
+  assert.equal(user.role, "user");
+  assert.equal(user.isActive, true);
+});
+
 test("login and protected routes reject invalid credentials", async () => {
   const loginResponse = await request("/api/auth/login", {
     method: "POST",

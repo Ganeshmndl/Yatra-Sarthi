@@ -4,15 +4,13 @@ import {
   FileText,
   HeartHandshake,
   Home,
-  LogOut,
   MapPin,
   Siren,
-  UserRound,
   UsersRound,
 } from "lucide-react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Button } from "@/components/ui/button";
+import { Link, NavLink } from "react-router-dom";
 import NotificationBell from "@/components/NotificationBell";
+import ProfileMenu from "@/components/ProfileMenu";
 import useAuth from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 
@@ -25,13 +23,7 @@ const navItems = [
 ];
 
 function UserModuleLayout({ title, description, actions, children }) {
-  const { logout, selectedEvent, user } = useAuth();
-  const navigate = useNavigate();
-
-  const handleLogout = () => {
-    logout();
-    navigate("/", { replace: true });
-  };
+  const { selectedEvent, user } = useAuth();
 
   return (
     <main className="w-full min-h-screen bg-[#f7f8fa]">
@@ -83,17 +75,7 @@ function UserModuleLayout({ title, description, actions, children }) {
             <span className="hidden sm:inline-flex">
               <NotificationBell />
             </span>
-            <span className="hidden size-9 place-items-center rounded-full bg-brand-50 text-brand-700 sm:grid">
-              <UserRound className="size-4" />
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleLogout}
-              aria-label="Logout"
-            >
-              <LogOut className="size-4" />
-            </Button>
+            <ProfileMenu />
           </div>
         </div>
       </header>

@@ -19,6 +19,7 @@ import SOSPage from "./pages/SOSPage";
 import ReunificationPage from "./pages/ReunificationPage";
 import UserMapPage from "./pages/UserMapPage";
 import CommitteeMapPage from "./pages/CommitteeMapPage";
+import ProfilePage from "./pages/ProfilePage";
 
 function App() {
   return (
@@ -32,6 +33,14 @@ function App() {
         element={
           <ProtectedRoute>
             <EventSelectionPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/profile"
+        element={
+          <ProtectedRoute>
+            <ProfilePage />
           </ProtectedRoute>
         }
       />

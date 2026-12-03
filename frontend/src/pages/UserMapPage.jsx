@@ -4,9 +4,16 @@ import {
   Marker,
   Popup,
   CircleMarker,
+  Polygon,
   useMap,
 } from "react-leaflet";
-import { LoaderCircle, MapPin, Search, Navigation } from "lucide-react";
+import {
+  Crosshair,
+  LoaderCircle,
+  MapPin,
+  Search,
+  Navigation,
+} from "lucide-react";
 import { useEffect, useState, useRef, useMemo } from "react";
 import UserModuleLayout from "../components/UserModuleLayout";
 import useAuth from "../hooks/useAuth";
@@ -36,21 +43,31 @@ const formatDistance = (distanceMeters) =>
     ? `${Math.round(distanceMeters)} m`
     : `${(distanceMeters / 1000).toFixed(1)} km`;
 
-function MapBoundsController({ locations }) {
+function MapBoundsController({ locations, boundaryPoints }) {
   const map = useMap();
 
   useEffect(() => {
-    if (locations.length === 0) return;
+    const positions = [
+      ...locations.map((location) => [
+        Number(location.latitude),
+        Number(location.longitude),
+      ]),
+      ...boundaryPoints.map((point) => [
+        Number(point.latitude),
+        Number(point.longitude),
+      ]),
+    ].filter(([latitude, longitude]) =>
+      Number.isFinite(latitude) && Number.isFinite(longitude),
+    );
 
-    if (locations.length === 1) {
-      map.setView([locations[0].latitude, locations[0].longitude], 16);
+    if (positions.length === 0) return;
+
+    if (positions.length === 1) {
+      map.setView(positions[0], 16);
     } else {
-      const bounds = L.latLngBounds(
-        locations.map((loc) => [loc.latitude, loc.longitude])
-      );
-      map.fitBounds(bounds, { padding: [50, 50] });
+      map.fitBounds(L.latLngBounds(positions), { padding: [50, 50] });
     }
-  }, [locations, map]);
+  }, [boundaryPoints, locations, map]);
 
   return null;
 }
@@ -58,24 +75,64 @@ function MapBoundsController({ locations }) {
 function UserMapPage() {
   const { token, selectedEvent } = useAuth();
   const [locations, setLocations] = useState([]);
+  const [boundaryPoints, setBoundaryPoints] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeLocationId, setActiveLocationId] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState("All");
   const [userLocation, setUserLocation] = useState(null);
   const [locationError, setLocationError] = useState("");
+  const [isLocating, setIsLocating] = useState(false);
   const markerRefs = useRef({});
   const cardRefs = useRef({});
   const mapRef = useRef(null);
 
   useEffect(() => {
-    if (!selectedEvent?._id) return;
-    apiRequest(`/map/event/${selectedEvent._id}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((data) => setLocations(data.locations))
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
+    if (!selectedEvent?._id) {
+      setLocations([]);
+      setBoundaryPoints([]);
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+    setLocations([]);
+    setBoundaryPoints([]);
+    setActiveLocationId(null);
+    markerRefs.current = {};
+    setLoading(true);
+
+    Promise.allSettled([
+      apiRequest(`/map/event/${selectedEvent._id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      apiRequest(`/events/${selectedEvent._id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    ])
+      .then(([locationsResult, eventResult]) => {
+        if (!active) return;
+
+        if (locationsResult.status === "fulfilled") {
+          setLocations(locationsResult.value.locations || []);
+        } else {
+          console.error(locationsResult.reason);
+        }
+
+        if (eventResult.status === "fulfilled") {
+          const points = eventResult.value.event?.boundaryPoints;
+          setBoundaryPoints(Array.isArray(points) ? points : []);
+        } else {
+          console.error(eventResult.reason);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [selectedEvent?._id, token]);
 
   const filteredLocations = useMemo(() => {
@@ -125,24 +182,38 @@ function UserMapPage() {
     }
   };
 
-  const handleUseMyLocation = () => {
+  const locateUser = () => {
+    if (isLocating) return;
+
     if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setUserLocation(null);
-      setLocationError("Location permission denied");
+      setLocationError("Your location is unavailable in this browser.");
       return;
     }
 
     setLocationError("");
+    setIsLocating(true);
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         const currentLocation = [coords.latitude, coords.longitude];
         setUserLocation(currentLocation);
         mapRef.current?.flyTo(currentLocation, 16);
+        setIsLocating(false);
       },
-      () => {
-        setUserLocation(null);
-        setLocationError("Location permission denied");
+      (error) => {
+        if (error.code === 1) {
+          setLocationError(
+            "Location permission was denied. Allow location access in your browser and try again.",
+          );
+        } else if (error.code === 3) {
+          setLocationError("Location update timed out. Please try again.");
+        } else {
+          setLocationError(
+            "Your location is unavailable. Check your device location settings and try again.",
+          );
+        }
+        setIsLocating(false);
       },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
     );
   };
 
@@ -203,11 +274,16 @@ function UserMapPage() {
             </div>
             <button
               type="button"
-              onClick={handleUseMyLocation}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-brand-500"
+              onClick={locateUser}
+              disabled={isLocating}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-brand-500 disabled:cursor-wait disabled:opacity-60"
             >
-              <MapPin className="size-4" />
-              Use my location
+              {isLocating ? (
+                <LoaderCircle className="size-4 animate-spin" />
+              ) : (
+                <MapPin className="size-4" />
+              )}
+              {isLocating ? "Updating location..." : "Use my location"}
             </button>
             {locationError && (
               <p className="w-full text-sm text-red-600" role="status">
@@ -280,16 +356,34 @@ function UserMapPage() {
           <div className="md:col-span-3">
             <div className="h-[600px] rounded-2xl overflow-hidden border border-slate-200 shadow-sm relative">
               <MapContainer
+                key={selectedEvent._id}
                 ref={mapRef}
                 center={[19.9975, 73.7898]}
                 zoom={16}
                 style={{ height: "100%", width: "100%" }}
               >
-                <MapBoundsController locations={locations} />
+                <MapBoundsController
+                  locations={locations}
+                  boundaryPoints={boundaryPoints}
+                />
                 <TileLayer
                   attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
+                {boundaryPoints.length >= 3 && (
+                  <Polygon
+                    positions={boundaryPoints.map((point) => [
+                      Number(point.latitude),
+                      Number(point.longitude),
+                    ])}
+                    pathOptions={{
+                      color: "#2563eb",
+                      dashArray: "6 8",
+                      fill: false,
+                      weight: 2,
+                    }}
+                  />
+                )}
                 {filteredLocations.map((loc) => (
                   <Marker
                     key={loc._id}
@@ -330,7 +424,7 @@ function UserMapPage() {
                           href={`https://www.google.com/maps/dir/?api=1&destination=${loc.latitude},${loc.longitude}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex items-center justify-center gap-2 w-full py-2 bg-brand-600 text-white rounded-lg text-xs font-semibold hover:bg-brand-700 transition-colors no-underline"
+                          className="flex items-center justify-center gap-2 w-full py-2 bg-brand-600 !text-white rounded-lg text-xs font-semibold hover:bg-brand-700 hover:!text-white transition-colors no-underline"
                         >
                           <Navigation className="size-3" />
                           Get Directions
@@ -354,6 +448,20 @@ function UserMapPage() {
                   </CircleMarker>
                 )}
               </MapContainer>
+              <button
+                type="button"
+                onClick={locateUser}
+                disabled={isLocating}
+                title="Update my location"
+                aria-label="Update my location"
+                className="absolute bottom-10 left-4 z-[1001] grid size-11 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-md transition-colors hover:bg-slate-50 hover:text-brand-600 disabled:cursor-wait disabled:opacity-60"
+              >
+                {isLocating ? (
+                  <LoaderCircle className="size-5 animate-spin" />
+                ) : (
+                  <Crosshair className="size-5" />
+                )}
+              </button>
             </div>
           </div>
         </div>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { HeartHandshake, LogOut, Menu, UserRound, X } from "lucide-react";
+import { HeartHandshake, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import ProfileMenu from "@/components/ProfileMenu";
 import useAuth from "@/hooks/useAuth";
 
 const links = [
@@ -16,7 +17,7 @@ function Navbar() {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const navigate = useNavigate();
-  const { isAuthenticated, logout, user } = useAuth();
+  const { isAuthenticated, user } = useAuth();
 
   const getDashboardUrl = () => {
     if (user.role === "user") return "/user/dashboard";
@@ -68,17 +69,10 @@ function Navbar() {
         <div className="hidden items-center gap-3 lg:flex">
           {isAuthenticated ? (
             <>
-              <span className="flex items-center gap-2 text-sm font-semibold text-slate-600">
-                <UserRound className="size-4 text-brand-600" />
-                {user.name}
-              </span>
               <Button onClick={() => navigate(getDashboardUrl())}>
                 Dashboard
               </Button>
-              <Button variant="outline" onClick={logout}>
-                <LogOut className="size-4" />
-                Logout
-              </Button>
+              <ProfileMenu />
             </>
           ) : (
             <>
@@ -90,17 +84,19 @@ function Navbar() {
           )}
         </div>
 
-        <Button
-          variant="ghost"
-          size="icon"
-          className="lg:hidden"
-          onClick={() => setOpen((value) => !value)}
-          aria-expanded={open}
-          aria-controls="mobile-menu"
-          aria-label={open ? "Close menu" : "Open menu"}
-        >
-          {open ? <X /> : <Menu />}
-        </Button>
+        <div className="flex items-center gap-2 lg:hidden">
+          {isAuthenticated && <ProfileMenu />}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setOpen((value) => !value)}
+            aria-expanded={open}
+            aria-controls="mobile-menu"
+            aria-label={open ? "Close menu" : "Open menu"}
+          >
+            {open ? <X /> : <Menu />}
+          </Button>
+        </div>
       </nav>
 
       {open && (
@@ -130,17 +126,6 @@ function Navbar() {
                     className="col-span-2"
                   >
                     Dashboard
-                  </Button>
-                  <Button
-                    variant="outline"
-                    className="col-span-2"
-                    onClick={() => {
-                      logout();
-                      setOpen(false);
-                    }}
-                  >
-                    <LogOut className="size-4" />
-                    Logout
                   </Button>
                 </>
               ) : (

@@ -3,20 +3,18 @@ import {
   GitCompareArrows,
   HeartHandshake,
   Home,
-  LogOut,
   MapPin,
   ShieldCheck,
   Siren,
 } from "lucide-react";
 import { useContext } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Button } from "@/components/ui/button";
+import { Link, NavLink } from "react-router-dom";
 import NotificationBell from "@/components/NotificationBell";
+import ProfileMenu from "@/components/ProfileMenu";
 import {
   CommitteeEventContext,
   CommitteeEventProvider,
 } from "@/context/CommitteeEventContext";
-import useAuth from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 
 const navItems = [
@@ -56,7 +54,6 @@ function CommitteeLayout({ title, description, actions, children }) {
 }
 
 function CommitteeLayoutContent({ title, description, actions, children }) {
-  const { logout } = useAuth();
   const {
     committeeEvents,
     committeeEventId,
@@ -64,12 +61,6 @@ function CommitteeLayoutContent({ title, description, actions, children }) {
     loading: eventsLoading,
     error: eventsError,
   } = useContext(CommitteeEventContext);
-  const navigate = useNavigate();
-
-  const handleLogout = () => {
-    logout();
-    navigate("/", { replace: true });
-  };
 
   return (
     <main className="w-full min-h-screen bg-[#f7f8fa]">
@@ -112,14 +103,7 @@ function CommitteeLayoutContent({ title, description, actions, children }) {
               Committee
             </span>
             <NotificationBell />
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleLogout}
-              aria-label="Logout"
-            >
-              <LogOut className="size-4" />
-            </Button>
+            <ProfileMenu />
           </div>
         </div>
 

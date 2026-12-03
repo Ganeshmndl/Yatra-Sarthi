@@ -37,7 +37,16 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import useAuth from "@/hooks/useAuth";
 import { apiRequest } from "@/lib/api";
-import { MapContainer, TileLayer, Marker, Popup, useMap, useMapEvents } from "react-leaflet";
+import {
+  CircleMarker,
+  MapContainer,
+  Marker,
+  Polygon,
+  Polyline,
+  Popup,
+  TileLayer,
+  useMapEvents,
+} from "react-leaflet";
 import L from "leaflet";
 import { getLocationIcon } from "@/lib/mapIcons";
 
@@ -451,7 +460,15 @@ function MapLocationsPanel(props) {
     selectedEventFilter,
     setSelectedEventFilter,
   } = props;
+  const { token } = useAuth();
   const [selectedPin, setSelectedPin] = useState(null);
+  const [mode, setMode] = useState("add-location");
+  const [boundaryPoints, setBoundaryPoints] = useState([]);
+  const [boundaryLoadedEventId, setBoundaryLoadedEventId] = useState("");
+  const [boundaryLoading, setBoundaryLoading] = useState(false);
+  const [boundarySaving, setBoundarySaving] = useState(false);
+  const [boundaryError, setBoundaryError] = useState("");
+  const [boundarySuccess, setBoundarySuccess] = useState("");
   const [mapCenter, setMapCenter] = useState(() => {
     const firstLocation = selectedEventFilter ? locations[0] : null;
     return firstLocation
@@ -466,8 +483,9 @@ function MapLocationsPanel(props) {
   const searchCacheRef = useRef(new Map());
   const lastFetchAtRef = useRef(0);
   const mapRef = useRef(null);
-  const locationsRef = useRef(locations);
-  locationsRef.current = locations;
+  const boundaryCacheRef = useRef(new Map());
+  const boundaryPointsRef = useRef(boundaryPoints);
+  boundaryPointsRef.current = boundaryPoints;
 
   useEffect(() => {
     if (showLocationForm && !editingLocation && selectedEventFilter) {
@@ -476,40 +494,142 @@ function MapLocationsPanel(props) {
   }, [showLocationForm, editingLocation, selectedEventFilter]);
 
   useEffect(() => {
-    const eventLocations = selectedEventFilter
-      ? locationsRef.current.filter((location) => {
-          const latitude = Number(location.latitude);
-          const longitude = Number(location.longitude);
-          return Number.isFinite(latitude) && Number.isFinite(longitude);
-        })
-      : [];
-
-    if (eventLocations.length > 0) {
-      const firstLocation = eventLocations[0];
-      const center = [
-        Number(firstLocation.latitude),
-        Number(firstLocation.longitude),
-      ];
-      setMapCenter(center);
-      if (mapRef.current) {
-        mapRef.current.fitBounds(
-          L.latLngBounds(
-            eventLocations.map((location) => [
-              Number(location.latitude),
-              Number(location.longitude),
-            ]),
-          ),
-          { padding: [40, 40] },
-        );
-      }
-    } else {
+    if (!selectedEventFilter) {
       const defaultCenter = [19.9975, 73.7898];
       setMapCenter(defaultCenter);
       mapRef.current?.setView(defaultCenter, 16);
+      return;
     }
-  }, [selectedEventFilter]);
+
+    const eventBoundaryPoints =
+      boundaryLoadedEventId === selectedEventFilter
+        ? boundaryPointsRef.current
+        : [];
+    const positions = [
+      ...locations.map((location) => [
+        Number(location.latitude),
+        Number(location.longitude),
+      ]),
+      ...eventBoundaryPoints.map((point) => [
+        Number(point.latitude),
+        Number(point.longitude),
+      ]),
+    ].filter(([latitude, longitude]) =>
+      Number.isFinite(latitude) && Number.isFinite(longitude),
+    );
+
+    if (positions.length === 0) {
+      const defaultCenter = [19.9975, 73.7898];
+      setMapCenter(defaultCenter);
+      mapRef.current?.setView(defaultCenter, 16);
+      return;
+    }
+
+    setMapCenter(positions[0]);
+    if (positions.length === 1) {
+      mapRef.current?.setView(positions[0], 16);
+    } else {
+      mapRef.current?.fitBounds(L.latLngBounds(positions), {
+        padding: [40, 40],
+      });
+    }
+  }, [
+    boundaryLoadedEventId,
+    locations,
+    selectedEventFilter,
+  ]);
+
+  useEffect(() => {
+    let active = true;
+    boundaryPointsRef.current = [];
+    setBoundaryPoints([]);
+    setBoundaryLoadedEventId("");
+    setBoundaryError("");
+    setBoundarySuccess("");
+
+    if (!selectedEventFilter) {
+      setBoundaryLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    const cachedPoints = boundaryCacheRef.current.get(selectedEventFilter);
+    if (cachedPoints) {
+      boundaryPointsRef.current = cachedPoints;
+      setBoundaryPoints(cachedPoints);
+      setBoundaryLoadedEventId(selectedEventFilter);
+      setBoundaryLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    setBoundaryLoading(true);
+    const selectedEvent = events.find(
+      (event) => event._id === selectedEventFilter,
+    );
+    const loadBoundary = async () => {
+      let points = selectedEvent?.boundaryPoints;
+      if (!Array.isArray(points)) {
+        const data = await apiRequest(`/events/${selectedEventFilter}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        points = data.event?.boundaryPoints;
+      }
+
+      if (!Array.isArray(points)) {
+        throw new Error("Event boundary data is invalid");
+      }
+
+      const normalizedPoints = points.map((point) => ({
+        latitude: Number(point.latitude),
+        longitude: Number(point.longitude),
+      }));
+      if (active) {
+        boundaryCacheRef.current.set(selectedEventFilter, normalizedPoints);
+        boundaryPointsRef.current = normalizedPoints;
+        setBoundaryPoints(normalizedPoints);
+        setBoundaryLoadedEventId(selectedEventFilter);
+      }
+    };
+
+    loadBoundary()
+      .catch((error) => {
+        if (active) setBoundaryError(error.message);
+      })
+      .finally(() => {
+        if (active) setBoundaryLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [events, selectedEventFilter, token]);
 
   const handleMapClick = (e) => {
+    if (mode === "draw-boundary") {
+      if (!selectedEventFilter || boundaryLoading) return;
+      if (boundaryPoints.length >= 100) {
+        setBoundaryError("Event areas can contain at most 100 points.");
+        return;
+      }
+      setBoundaryPoints((current) => {
+        const nextPoints = [
+          ...current,
+          {
+            latitude: Number(e.latlng.lat.toFixed(6)),
+            longitude: Number(e.latlng.lng.toFixed(6)),
+          },
+        ];
+        boundaryPointsRef.current = nextPoints;
+        return nextPoints;
+      });
+      setBoundaryError("");
+      setBoundarySuccess("");
+      return;
+    }
+
     const { lat, lng } = e.latlng;
     setField("latitude", lat.toFixed(6));
     setField("longitude", lng.toFixed(6));
@@ -646,9 +766,138 @@ function MapLocationsPanel(props) {
     return null;
   };
 
-
   const setField = (field, value) =>
     setLocationForm((current) => ({ ...current, [field]: value }));
+
+  const undoBoundaryPoint = () => {
+    setBoundaryPoints((current) => {
+      const nextPoints = current.slice(0, -1);
+      boundaryPointsRef.current = nextPoints;
+      return nextPoints;
+    });
+    setBoundaryError("");
+    setBoundarySuccess("");
+  };
+
+  const clearBoundary = () => {
+    boundaryPointsRef.current = [];
+    setBoundaryPoints([]);
+    setBoundaryError("");
+    setBoundarySuccess("");
+  };
+
+  const saveBoundary = async () => {
+    if (
+      !selectedEventFilter ||
+      boundaryLoading ||
+      boundaryError ||
+      (boundaryPoints.length > 0 && boundaryPoints.length < 3)
+    ) {
+      return;
+    }
+
+    setBoundarySaving(true);
+    setBoundaryError("");
+    setBoundarySuccess("");
+    try {
+      const data = await apiRequest(`/admin/events/${selectedEventFilter}`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ boundaryPoints }),
+      });
+      const savedPoints = data.event?.boundaryPoints || boundaryPoints;
+      boundaryCacheRef.current.set(selectedEventFilter, savedPoints);
+      boundaryPointsRef.current = savedPoints;
+      setBoundaryPoints(savedPoints);
+      setBoundarySuccess("Event area saved.");
+    } catch (error) {
+      setBoundaryError(error.message);
+    } finally {
+      setBoundarySaving(false);
+    }
+  };
+
+  const boundaryPositions = boundaryPoints.map((point) => [
+    Number(point.latitude),
+    Number(point.longitude),
+  ]);
+
+  const renderMap = () => (
+    <div className="h-[420px] overflow-hidden rounded-xl border border-slate-200">
+      <MapContainer
+        key={`${selectedEventFilter}-${mode}`}
+        ref={mapRef}
+        center={mapCenter}
+        zoom={16}
+        style={{ height: "100%", width: "100%" }}
+      >
+        <MapEventsHandler />
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        />
+        {locations.map((location) => (
+          <Marker
+            key={location._id}
+            position={[
+              Number(location.latitude),
+              Number(location.longitude),
+            ]}
+            icon={getLocationIcon(location.type)}
+          >
+            <Popup>{location.name}</Popup>
+          </Marker>
+        ))}
+        {mode === "add-location" && selectedPin && (
+          <Marker
+            position={[selectedPin.lat, selectedPin.lng]}
+            icon={getLocationIcon(locationForm.type)}
+            draggable
+            eventHandlers={{ dragend: handleMarkerDragEnd }}
+          >
+            <Popup>Selected location</Popup>
+          </Marker>
+        )}
+        {mode === "draw-boundary" && boundaryPositions.length >= 2 && (
+          <Polyline
+            positions={boundaryPositions}
+            pathOptions={{ color: "#2563eb", weight: 3 }}
+            bubblingMouseEvents={false}
+          />
+        )}
+        {mode === "draw-boundary" &&
+          boundaryPositions.length >= 3 && (
+            <Polygon
+              positions={boundaryPositions}
+              pathOptions={{
+                color: "#2563eb",
+                dashArray: "6 8",
+                fill: false,
+                weight: 2,
+              }}
+              bubblingMouseEvents={false}
+            />
+          )}
+        {mode === "draw-boundary" &&
+          boundaryPositions.map((position, index) => (
+            <CircleMarker
+              key={`${selectedEventFilter}-boundary-${index}`}
+              center={position}
+              radius={5}
+              pathOptions={{
+                color: "#1d4ed8",
+                fillColor: "#60a5fa",
+                fillOpacity: 1,
+                weight: 2,
+              }}
+              bubblingMouseEvents={false}
+            >
+              <Popup>Boundary point {index + 1}</Popup>
+            </CircleMarker>
+          ))}
+      </MapContainer>
+    </div>
+  );
 
   const getFilterLabel = () => {
     if (!selectedEventFilter) {
@@ -660,7 +909,7 @@ function MapLocationsPanel(props) {
 
   return (
     <section>
-      <div className="mb-5 flex flex-col md:flex-row gap-4 items-center justify-between">
+      <div className="mb-5 flex flex-col items-center justify-between gap-4 md:flex-row">
         <div className="flex items-center gap-3">
           <label className="text-sm font-semibold text-slate-700">Event</label>
           <select
@@ -679,12 +928,105 @@ function MapLocationsPanel(props) {
             {getFilterLabel()}
           </span>
         </div>
-        <Button onClick={() => openLocationForm()}>
-          <Plus className="size-4" />
-          Create location
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant={mode === "add-location" ? "default" : "outline"}
+            onClick={() => {
+              setMode("add-location");
+              openLocationForm();
+            }}
+          >
+            <Plus className="size-4" />
+            Add location
+          </Button>
+          <Button
+            type="button"
+            variant={mode === "draw-boundary" ? "default" : "outline"}
+            onClick={() => {
+              setMode("draw-boundary");
+              setShowLocationForm(false);
+            }}
+          >
+            Draw event area
+          </Button>
+        </div>
       </div>
-      {showLocationForm && (
+
+      {mode === "draw-boundary" && (
+        <div className="mb-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-bold text-slate-950">Draw event area</h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Click the map to add boundary points ({boundaryPoints.length}/100).
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={boundaryPoints.length === 0 || boundarySaving}
+                onClick={undoBoundaryPoint}
+              >
+                Undo point
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={boundaryPoints.length === 0 || boundarySaving}
+                onClick={clearBoundary}
+              >
+                Clear
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  !selectedEventFilter ||
+                  boundaryLoading ||
+                  boundarySaving ||
+                  !!boundaryError ||
+                  (boundaryPoints.length > 0 && boundaryPoints.length < 3)
+                }
+                onClick={saveBoundary}
+              >
+                {boundarySaving ? "Saving..." : "Save boundary"}
+              </Button>
+            </div>
+          </div>
+          {!selectedEventFilter ? (
+            <p className="mt-5 text-sm text-slate-500">
+              Select an event to draw its area.
+            </p>
+          ) : (
+            <div className="mt-5">
+              {boundaryLoading && (
+                <p className="mb-3 text-sm text-slate-500">
+                  Loading event boundary...
+                </p>
+              )}
+              {boundaryError && (
+                <p className="mb-3 text-sm text-red-600" role="alert">
+                  {boundaryError}
+                </p>
+              )}
+              {boundarySuccess && (
+                <p className="mb-3 text-sm text-emerald-700" role="status">
+                  {boundarySuccess}
+                </p>
+              )}
+              {boundaryPoints.length > 0 && boundaryPoints.length < 3 && (
+                <p className="mb-3 text-sm text-amber-700">
+                  Add at least 3 points to save an event area.
+                </p>
+              )}
+              {renderMap()}
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === "add-location" && showLocationForm && (
         <form
           onSubmit={handleSubmit}
           className="mb-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
@@ -807,42 +1149,7 @@ function MapLocationsPanel(props) {
                   ))}
                 </ul>
               )}
-              <div className="h-[420px] overflow-hidden rounded-xl border border-slate-200">
-                <MapContainer
-                  ref={mapRef}
-                  center={mapCenter}
-                  zoom={16}
-                  style={{ height: "100%", width: "100%" }}
-                >
-                  <MapEventsHandler />
-                  <TileLayer
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                  />
-                  {locations.map((location) => (
-                    <Marker
-                      key={location._id}
-                      position={[
-                        Number(location.latitude),
-                        Number(location.longitude),
-                      ]}
-                      icon={getLocationIcon(location.type)}
-                    >
-                      <Popup>{location.name}</Popup>
-                    </Marker>
-                  ))}
-                  {selectedPin && (
-                    <Marker
-                      position={[selectedPin.lat, selectedPin.lng]}
-                      icon={getLocationIcon(locationForm.type)}
-                      draggable
-                      eventHandlers={{ dragend: handleMarkerDragEnd }}
-                    >
-                      <Popup>Selected location</Popup>
-                    </Marker>
-                  )}
-                </MapContainer>
-              </div>
+              {renderMap()}
               <p className="text-sm text-slate-600">
                 Selected coordinates: {locationForm.latitude || "-"},{" "}
                 {locationForm.longitude || "-"}
@@ -994,24 +1301,147 @@ function Analytics({ dashboard }) {
 function UsersPanel({
   users,
   events,
-  search,
-  setSearch,
   updateUser,
   deleteUser,
 }) {
+  const { user: currentUser } = useAuth();
+  const [activeRoleTab, setActiveRoleTab] = useState("user");
+  const [eventFilter, setEventFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const roleLabels = {
+    user: "User",
+    committee: "Committee",
+    admin: "Admin",
+  };
+  const roleCounts = {
+    all: users.length,
+    user: users.filter((user) => user.role === "user").length,
+    committee: users.filter((user) => user.role === "committee").length,
+    admin: users.filter((user) => user.role === "admin").length,
+  };
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredUsers = users.filter((user) => {
+    const matchesRole =
+      activeRoleTab === "all" || user.role === activeRoleTab;
+    const matchesSearch =
+      !normalizedSearch ||
+      [user.userCode, user.name, user.email].some((value) =>
+        String(value || "")
+          .toLowerCase()
+          .includes(normalizedSearch),
+      );
+    const userEventId = user.eventId?._id || user.eventId || "";
+    const matchesEvent =
+      !eventFilter ||
+      user.role === "admin" ||
+      (user.role === "committee"
+        ? events.some(
+            (event) =>
+              event._id === eventFilter &&
+              event.committeeIds?.some(
+                (committee) =>
+                  String(committee?._id || committee) === String(user._id),
+              ),
+          )
+        : String(userEventId) === eventFilter);
+    const matchesStatus =
+      !statusFilter ||
+      (statusFilter === "active" ? user.isActive : !user.isActive);
+    return matchesRole && matchesSearch && matchesEvent && matchesStatus;
+  });
+  const clearFilters = () => {
+    setSearchQuery("");
+    setEventFilter("");
+    setStatusFilter("");
+    setActiveRoleTab("all");
+  };
+  const closeActionMenu = (event) => {
+    event.currentTarget.closest("details")?.removeAttribute("open");
+  };
+  const changeRole = (event, user, role) => {
+    closeActionMenu(event);
+    if (
+      user.role === role ||
+      (currentUser?.role === "admin" && currentUser?._id === user._id)
+    ) {
+      return;
+    }
+    if (
+      window.confirm(
+        `Change ${user.name}'s role from ${roleLabels[user.role]} to ${roleLabels[role]}?`,
+      )
+    ) {
+      updateUser(user, { role });
+    }
+  };
+
   return (
     <Card className="shadow-sm">
       <CardContent className="p-0">
-        <div className="flex flex-col gap-3 border-b border-slate-100 p-5 md:flex-row md:items-center md:justify-between">
-          <h2 className="font-bold text-slate-950">User management</h2>
-          <div className="relative md:w-80">
-            <Search className="pointer-events-none absolute left-3.5 top-3.5 size-4 text-slate-400" />
-            <Input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search users"
-              className="pl-10"
-            />
+        <div className="space-y-4 border-b border-slate-100 p-5">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <h2 className="font-bold text-slate-950">User management</h2>
+            <div className="relative md:w-80">
+              <Search className="pointer-events-none absolute left-3.5 top-3.5 size-4 text-slate-400" />
+              <Input
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Search by ID, name, or email"
+                className="pl-10"
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter by role">
+            {[
+              ["all", "All accounts"],
+              ["user", "Users"],
+              ["committee", "Committee"],
+              ["admin", "Admins"],
+            ].map(([role, label]) => (
+              <button
+                key={role}
+                type="button"
+                role="tab"
+                aria-selected={activeRoleTab === role}
+                onClick={() => setActiveRoleTab(role)}
+                className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
+                  activeRoleTab === role
+                    ? "bg-brand-50 text-brand-700 ring-1 ring-brand-200"
+                    : "text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {label}
+                <span className="ml-2 text-xs opacity-75">
+                  {roleCounts[role]}
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,1fr)_12rem]">
+            <Select
+              aria-label="Filter users by event"
+              value={eventFilter}
+              onChange={(event) => setEventFilter(event.target.value)}
+              className="h-10"
+            >
+              <option value="">All events</option>
+              {events.map((event) => (
+                <option key={event._id} value={event._id}>
+                  {event.name}
+                </option>
+              ))}
+            </Select>
+            <Select
+              aria-label="Filter users by status"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              className="h-10"
+            >
+              <option value="">All statuses</option>
+              <option value="active">Active</option>
+              <option value="disabled">Disabled</option>
+            </Select>
           </div>
         </div>
         <div className="overflow-x-auto">
@@ -1034,42 +1464,57 @@ function UsersPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {users.map((user) => (
+              {filteredUsers.map((user) => {
+                const isOwnAdmin =
+                  currentUser?.role === "admin" &&
+                  currentUser?._id === user._id;
+                const userEventId = user.eventId?._id || user.eventId || "";
+
+                return (
                 <tr key={user._id}>
                   <td className="px-5 py-4 font-bold text-slate-900">
-                    {user.name}
+                    <div>{user.name}</div>
+                    <div className="mt-1 font-mono text-xs font-normal text-slate-500">
+                      {user.userCode || "-"}
+                    </div>
                   </td>
                   <td className="px-5 py-4 text-slate-600">{user.email}</td>
                   <td className="px-5 py-4">
-                    <Select
-                      className="h-9"
-                      value={user.role}
-                      onChange={(event) =>
-                        updateUser(user, { role: event.target.value })
-                      }
+                    <span
+                      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+                        user.role === "admin"
+                          ? "bg-violet-50 text-violet-700"
+                          : user.role === "committee"
+                            ? "bg-blue-50 text-blue-700"
+                            : "bg-slate-100 text-slate-700"
+                      }`}
                     >
-                      {["user", "committee", "admin"].map((role) => (
-                        <option key={role} value={role}>
-                          {role}
-                        </option>
-                      ))}
-                    </Select>
+                      {roleLabels[user.role] || user.role}
+                    </span>
                   </td>
                   <td className="px-5 py-4">
-                    <Select
-                      className="h-9"
-                      value={user.eventId?._id || ""}
-                      onChange={(event) =>
-                        updateUser(user, { eventId: event.target.value })
-                      }
-                    >
-                      <option value="">None</option>
-                      {events.map((event) => (
-                        <option key={event._id} value={event._id}>
-                          {event.name}
-                        </option>
-                      ))}
-                    </Select>
+                    {user.role === "user" ? (
+                      <Select
+                        className="h-9"
+                        value={userEventId}
+                        onChange={(event) =>
+                          updateUser(user, { eventId: event.target.value })
+                        }
+                      >
+                        <option value="">None</option>
+                        {events.map((event) => (
+                          <option key={event._id} value={event._id}>
+                            {event.name}
+                          </option>
+                        ))}
+                      </Select>
+                    ) : (
+                      <span className="text-sm text-slate-600">
+                        {user.role === "committee"
+                          ? "Managed in Committees"
+                          : "All events"}
+                      </span>
+                    )}
                   </td>
                   <td className="px-5 py-4">
                     <StatusBadge
@@ -1080,29 +1525,72 @@ function UsersPanel({
                     {formatDate(user.createdAt)}
                   </td>
                   <td className="px-5 py-4">
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          updateUser(user, { isActive: !user.isActive })
-                        }
-                      >
-                        {user.isActive ? "Disable" : "Enable"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-red-600"
-                        onClick={() => deleteUser(user)}
-                      >
-                        <Trash2 className="size-3.5" />
-                        Delete
-                      </Button>
-                    </div>
+                    <details className="relative">
+                      <summary className="w-fit cursor-pointer list-none rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                        Actions
+                      </summary>
+                      <div className="absolute right-0 z-20 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+                        <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                          Change role
+                        </p>
+                        {["user", "committee", "admin"].map((role) => (
+                          <button
+                            key={role}
+                            type="button"
+                            disabled={isOwnAdmin || user.role === role}
+                            onClick={(event) => changeRole(event, user, role)}
+                            className="block w-full rounded-md px-2 py-1.5 text-left text-sm capitalize text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {roleLabels[role]}
+                          </button>
+                        ))}
+                        <div className="my-1 border-t border-slate-100" />
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            closeActionMenu(event);
+                            updateUser(user, { isActive: !user.isActive });
+                          }}
+                          className="block w-full rounded-md px-2 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-50"
+                        >
+                          {user.isActive ? "Disable" : "Enable"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isOwnAdmin}
+                          onClick={(event) => {
+                            closeActionMenu(event);
+                            deleteUser(user);
+                          }}
+                          className="block w-full rounded-md px-2 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </details>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
+              {filteredUsers.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-5 py-12 text-center text-sm text-slate-500"
+                  >
+                    <p>No accounts match these filters</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="mt-3"
+                      onClick={clearFilters}
+                    >
+                      Clear filters
+                    </Button>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

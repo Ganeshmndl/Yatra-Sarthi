@@ -2,15 +2,12 @@ import {
   BarChart3,
   CalendarDays,
   HeartHandshake,
-  LogOut,
   MapPin,
   Settings,
   ShieldCheck,
   UsersRound,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
-import { Button } from "@/components/ui/button";
-import useAuth from "@/hooks/useAuth";
+import ProfileMenu from "@/components/ProfileMenu";
 
 function AdminLayout({
   activeTab,
@@ -19,9 +16,6 @@ function AdminLayout({
   description,
   children,
 }) {
-  const { logout, user } = useAuth();
-  const navigate = useNavigate();
-
   const tabs = [
     ["overview", "Overview", BarChart3],
     ["users", "Users", UsersRound],
@@ -30,11 +24,6 @@ function AdminLayout({
     ["map-locations", "Map Locations", MapPin],
     ["analytics", "Analytics", Settings],
   ];
-
-  const handleLogout = () => {
-    logout();
-    navigate("/", { replace: true });
-  };
 
   const tabButtons = (
     <>
@@ -76,17 +65,7 @@ function AdminLayout({
             {tabButtons}
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            <span className="max-w-20 truncate whitespace-nowrap rounded-lg border border-slate-200 px-2 py-2 text-xs font-semibold text-slate-600 sm:max-w-40 sm:px-3">
-              {user.name}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleLogout}
-              aria-label="Logout"
-            >
-              <LogOut className="size-4" />
-            </Button>
+            <ProfileMenu />
           </div>
         </div>
       </header>
