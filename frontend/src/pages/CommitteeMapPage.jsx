@@ -1,7 +1,11 @@
 import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
 import { LoaderCircle, MapPin } from "lucide-react";
-import { useEffect, useState, useRef } from "react";
+import { useContext, useEffect, useState, useRef } from "react";
 import CommitteeLayout from "../components/CommitteeLayout";
+import {
+  CommitteeEventContext,
+  CommitteeEventProvider,
+} from "../context/CommitteeEventContext";
 import useAuth from "../hooks/useAuth";
 import { apiRequest } from "../lib/api";
 import { Card, CardContent } from "../components/ui/card";
@@ -28,41 +32,91 @@ function MapBoundsController({ locations }) {
 }
 
 function CommitteeMapPage() {
-  const { token, selectedEvent } = useAuth();
+  return (
+    <CommitteeEventProvider>
+      <CommitteeMapContent />
+    </CommitteeEventProvider>
+  );
+}
+
+function CommitteeMapContent() {
+  const { token } = useAuth();
+  const {
+    committeeEvents,
+    committeeEventId,
+    loading: eventsLoading,
+    error: eventsError,
+  } = useContext(CommitteeEventContext);
   const [locations, setLocations] = useState([]);
+  const [locationsEventId, setLocationsEventId] = useState("");
+  const [activeLocationId, setActiveLocationId] = useState(null);
   const [counts, setCounts] = useState({
     missing: 0,
     found: 0,
     sos: 0,
     matches: 0,
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [dataError, setDataError] = useState("");
   const markerRefs = useRef({});
+  const visibleLocations =
+    locationsEventId === committeeEventId ? locations : [];
+  const visibleCounts =
+    locationsEventId === committeeEventId
+      ? counts
+      : { missing: 0, found: 0, sos: 0, matches: 0 };
 
   useEffect(() => {
-    if (!selectedEvent?._id) return;
+    setLocations([]);
+    setActiveLocationId(null);
+    markerRefs.current = {};
+    setCounts({ missing: 0, found: 0, sos: 0, matches: 0 });
+    setDataError("");
+
+    if (eventsLoading || eventsError || !committeeEventId) {
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+    setLoading(true);
     Promise.all([
-      apiRequest(`/map/event/${selectedEvent._id}`, {
+      apiRequest(`/map/event/${committeeEventId}`, {
         headers: { Authorization: `Bearer ${token}` },
       }),
-      apiRequest("/committee/dashboard", {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
+      apiRequest(
+        `/committee/dashboard?eventId=${encodeURIComponent(committeeEventId)}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      ),
     ])
       .then(([locationsData, dashboardData]) => {
+        if (!active) return;
         setLocations(locationsData.locations);
+        setLocationsEventId(committeeEventId);
+        const kpis = dashboardData.kpis ?? {};
         setCounts({
-          missing: dashboardData.missingReports,
-          found: dashboardData.foundReports,
-          sos: dashboardData.sosRequests,
-          matches: dashboardData.activeMatches,
+          missing: kpis.openReports ?? 0,
+          found: kpis.resolvedCases ?? 0,
+          sos: kpis.sosRequests ?? 0,
+          matches: kpis.matchedCases ?? 0,
         });
       })
-      .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
-  }, [selectedEvent?._id, token]);
+      .catch((error) => {
+        if (active) setDataError(error.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [committeeEventId, eventsError, eventsLoading, token]);
 
   const handleLocationClick = (location) => {
+    setActiveLocationId(location._id);
     const marker = markerRefs.current[location._id];
     if (marker) {
       const map = marker._map;
@@ -70,6 +124,32 @@ function CommitteeMapPage() {
       marker.openPopup();
     }
   };
+
+  if (eventsLoading) {
+    return (
+      <CommitteeLayout title="Event Map" description="View event infrastructure">
+        <div className="grid min-h-[500px] place-items-center">
+          <LoaderCircle className="size-7 animate-spin text-brand-600" />
+        </div>
+      </CommitteeLayout>
+    );
+  }
+
+  if (eventsError) {
+    return (
+      <CommitteeLayout title="Event Map" description="View event infrastructure" />
+    );
+  }
+
+  if (!eventsError && committeeEvents.length === 0) {
+    return (
+      <CommitteeLayout title="Event Map" description="View event infrastructure">
+        <p className="py-8 text-center text-slate-500">
+          No events assigned to you yet
+        </p>
+      </CommitteeLayout>
+    );
+  }
 
   if (loading) {
     return (
@@ -85,43 +165,56 @@ function CommitteeMapPage() {
   }
 
   return (
-    <CommitteeLayout title="Event Map" description="View event infrastructure">
+    <CommitteeLayout
+      title="Event Map"
+      description="View event infrastructure"
+    >
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <Card>
           <CardContent className="p-4">
             <p className="text-sm font-semibold text-slate-500">
-              Missing Reports
+              Open Reports
             </p>
             <p className="text-2xl font-bold text-slate-900">
-              {counts.missing}
+              {visibleCounts.missing}
             </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-sm font-semibold text-slate-500">
-              Found Reports
+              Resolved Cases
             </p>
-            <p className="text-2xl font-bold text-slate-900">{counts.found}</p>
+            <p className="text-2xl font-bold text-slate-900">
+              {visibleCounts.found}
+            </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-sm font-semibold text-slate-500">SOS Requests</p>
-            <p className="text-2xl font-bold text-slate-900">{counts.sos}</p>
+            <p className="text-2xl font-bold text-slate-900">
+              {visibleCounts.sos}
+            </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-sm font-semibold text-slate-500">
-              Active Matches
+              Matched Cases
             </p>
             <p className="text-2xl font-bold text-slate-900">
-              {counts.matches}
+              {visibleCounts.matches}
             </p>
           </CardContent>
         </Card>
       </div>
+
+      {dataError && (
+        <p className="mb-4 text-sm text-red-600" role="alert">
+          {dataError}
+        </p>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="md:col-span-1">
@@ -131,11 +224,16 @@ function CommitteeMapPage() {
               Locations
             </h3>
             <div className="space-y-2">
-              {locations.map((loc) => (
+              {visibleLocations.map((loc) => (
                 <button
                   key={loc._id}
                   onClick={() => handleLocationClick(loc)}
-                  className="w-full text-left p-3 rounded-xl border border-slate-100 hover:bg-slate-50 transition-colors"
+                  className={`w-full text-left p-3 rounded-xl border transition-colors ${
+                    locationsEventId === committeeEventId &&
+                    activeLocationId === loc._id
+                      ? "border-brand-500 bg-brand-50/50"
+                      : "border-slate-100 hover:bg-slate-50"
+                  }`}
                 >
                   <p className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                     <span>{LOCATION_META[loc.type]?.emoji || "📍"}</span>
@@ -146,7 +244,7 @@ function CommitteeMapPage() {
                   </p>
                 </button>
               ))}
-              {locations.length === 0 && (
+              {visibleLocations.length === 0 && (
                 <p className="text-sm text-slate-500 text-center py-4">
                   No locations available
                 </p>
@@ -157,16 +255,16 @@ function CommitteeMapPage() {
         <div className="md:col-span-3">
           <div className="h-[600px] rounded-2xl overflow-hidden border border-slate-200 shadow-sm relative">
             <MapContainer
-              center={[27.7172, 85.324]}
+              center={[19.9975, 73.7898]}
               zoom={16}
               style={{ height: "100%", width: "100%" }}
             >
-              <MapBoundsController locations={locations} />
+              <MapBoundsController locations={visibleLocations} />
               <TileLayer
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
-              {locations.map((loc) => (
+              {visibleLocations.map((loc) => (
                 <Marker
                   key={loc._id}
                   ref={(el) => (markerRefs.current[loc._id] = el)}

@@ -4,13 +4,10 @@ import {
   HeartHandshake,
   LogOut,
   MapPin,
-  Menu,
   Settings,
   ShieldCheck,
   UsersRound,
-  X,
 } from "lucide-react";
-import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import useAuth from "@/hooks/useAuth";
@@ -24,7 +21,6 @@ function AdminLayout({
 }) {
   const { logout, user } = useAuth();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
 
   const tabs = [
     ["overview", "Overview", BarChart3],
@@ -47,9 +43,8 @@ function AdminLayout({
           key={key}
           onClick={() => {
             setActiveTab(key);
-            setOpen(false);
           }}
-          className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition ${
+          className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition ${
             activeTab === key
               ? "bg-slate-100 text-slate-950"
               : "text-slate-500 hover:text-slate-950"
@@ -63,25 +58,25 @@ function AdminLayout({
   );
 
   return (
-    <main className="min-h-screen bg-[#f7f8fa]">
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
+    <main className="w-full min-h-screen bg-[#f7f8fa]">
+      <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 bg-white/95 backdrop-blur">
+        <div className="flex h-16 w-full items-center gap-2 px-4 sm:gap-4 sm:px-6 lg:px-8">
           <button
             onClick={() => setActiveTab("overview")}
-            className="flex items-center gap-2.5"
+            className="flex shrink-0 items-center gap-2.5 whitespace-nowrap"
           >
             <span className="grid size-9 place-items-center rounded-xl bg-slate-950 text-white">
               <HeartHandshake className="size-4" />
             </span>
-            <span className="hidden font-extrabold tracking-tight sm:inline">
+            <span className="font-extrabold tracking-tight">
               Yatra Saarthi Admin
             </span>
           </button>
-          <nav className="ml-6 hidden items-center gap-1 lg:flex">
+          <nav className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto">
             {tabButtons}
           </nav>
-          <div className="ml-auto hidden items-center gap-3 sm:flex">
-            <span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <span className="max-w-20 truncate whitespace-nowrap rounded-lg border border-slate-200 px-2 py-2 text-xs font-semibold text-slate-600 sm:max-w-40 sm:px-3">
               {user.name}
             </span>
             <Button
@@ -93,23 +88,9 @@ function AdminLayout({
               <LogOut className="size-4" />
             </Button>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="ml-auto lg:hidden"
-            onClick={() => setOpen((value) => !value)}
-            aria-label="Toggle navigation"
-          >
-            {open ? <X /> : <Menu />}
-          </Button>
         </div>
-        {open && (
-          <nav className="grid gap-1 border-t border-slate-100 bg-white p-3 lg:hidden">
-            {tabButtons}
-          </nav>
-        )}
       </header>
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+      <div className="w-full px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         <div>
           <p className="text-sm font-semibold text-slate-500">
             Platform administration

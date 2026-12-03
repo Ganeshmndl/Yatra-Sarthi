@@ -1,12 +1,15 @@
 import mongoose from "mongoose";
 import FoundReport from "../models/FoundReport.js";
+import Event from "../models/Event.js";
 import Match from "../models/Match.js";
 import MissingReport from "../models/MissingReport.js";
 import SOSRequest from "../models/SOSRequest.js";
 import {
   escapeRegex,
+  getAssignedEventIds,
   parseListQuery,
   requireAssignedEvents,
+  resolveSelectedEventIds,
 } from "../utils/committeeHelpers.js";
 import { createNotification } from "./notificationController.js";
 import { normalizeIndianMobile } from "../utils/validators.js";
@@ -53,7 +56,7 @@ const buildReportFilter = (type, query, eventIds) => {
 };
 
 const listReports = (type) => async (req, res) => {
-  const eventIds = await requireAssignedEvents(req, res);
+  const eventIds = await resolveSelectedEventIds(req, res);
   const Model = reportModels[type];
   const filter = buildReportFilter(type, req.query, eventIds);
   const { limit, page, skip, sort } = parseListQuery(req.query, [
@@ -85,23 +88,34 @@ const listReports = (type) => async (req, res) => {
   });
 };
 
+const getCommitteeEvents = async (req, res) => {
+  const eventIds = await getAssignedEventIds(req.user._id);
+  const events = await Event.find({ _id: { $in: eventIds } })
+    .select("_id name district province venue status startDate endDate")
+    .sort({ startDate: 1 })
+    .lean();
+
+  res.json({ events });
+};
+
 const getDashboard = async (req, res) => {
-  const eventIds = await requireAssignedEvents(req, res);
+  const scopedEventIds = await resolveSelectedEventIds(req, res);
+
   const [missingCounts, foundCounts, matches, sosRequests] = await Promise.all([
     MissingReport.aggregate([
-      { $match: { eventId: { $in: eventIds } } },
+      { $match: { eventId: { $in: scopedEventIds } } },
       { $group: { _id: "$reviewStatus", count: { $sum: 1 } } },
     ]),
     FoundReport.aggregate([
-      { $match: { eventId: { $in: eventIds } } },
+      { $match: { eventId: { $in: scopedEventIds } } },
       { $group: { _id: "$reviewStatus", count: { $sum: 1 } } },
     ]),
-    Match.find({ eventId: { $in: eventIds } })
+    Match.find({ eventId: { $in: scopedEventIds } })
       .populate("missingReportId", "name photo")
       .populate("foundReportId", "photo helpDesk")
       .sort({ createdAt: -1 }),
     SOSRequest.countDocuments({
-      eventId: { $in: eventIds },
+      eventId: { $in: scopedEventIds },
       status: { $in: ["active", "responding"] },
     }),
   ]);
@@ -180,7 +194,7 @@ const verifyReport = async (req, res) => {
 };
 
 const listSOS = async (req, res) => {
-  const eventIds = await requireAssignedEvents(req, res);
+  const eventIds = await resolveSelectedEventIds(req, res);
   const filter = { eventId: { $in: eventIds } };
   if (req.query.status) filter.status = req.query.status;
   if (req.query.severity) filter.severity = req.query.severity;
@@ -381,7 +395,7 @@ const createMatch = async (req, res) => {
 };
 
 const listMatches = async (req, res) => {
-  const eventIds = await requireAssignedEvents(req, res);
+  const eventIds = await resolveSelectedEventIds(req, res);
   const filter = { eventId: { $in: eventIds } };
   if (req.query.status && matchStatuses.includes(req.query.status)) {
     filter.status = req.query.status;
@@ -546,6 +560,7 @@ const prepareReunification = async (req, res) => {
 
 export {
   createMatch,
+  getCommitteeEvents,
   getDashboard,
   listMatches,
   listReports,

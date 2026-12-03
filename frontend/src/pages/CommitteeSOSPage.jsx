@@ -1,6 +1,10 @@
 import { Eye, LoaderCircle, Search } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import CommitteeLayout from "@/components/CommitteeLayout";
+import {
+  CommitteeEventContext,
+  CommitteeEventProvider,
+} from "@/context/CommitteeEventContext";
 import FormAlert from "@/components/FormAlert";
 import StatusBadge from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -11,31 +15,84 @@ import { apiRequest } from "@/lib/api";
 import { formatDateTime, getEventName, getReporter } from "@/lib/committee";
 
 function CommitteeSOSPage() {
+  return (
+    <CommitteeEventProvider>
+      <CommitteeSOSContent />
+    </CommitteeEventProvider>
+  );
+}
+
+function CommitteeSOSContent() {
   const { token } = useAuth();
+  const {
+    committeeEvents,
+    committeeEventId,
+    loading: eventsLoading,
+    error: eventsError,
+  } = useContext(CommitteeEventContext);
   const [requests, setRequests] = useState([]);
   const [selected, setSelected] = useState(null);
   const [filters, setFilters] = useState({ search: "", severity: "", status: "" });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [queryEventId, setQueryEventId] = useState(committeeEventId);
 
-  const loadRequests = useCallback(async () => {
+  const loadRequests = useCallback(async (isActive = () => true) => {
     setLoading(true);
     const params = new URLSearchParams(
-      Object.entries(filters).filter(([, value]) => value !== ""),
+      Object.entries({ ...filters, eventId: committeeEventId }).filter(
+        ([, value]) => value !== "",
+      ),
     );
     const data = await apiRequest(`/committee/sos?${params}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
+    if (!isActive()) return;
     setRequests(data.requests);
     setLoading(false);
-  }, [filters, token]);
+  }, [committeeEventId, filters, token]);
 
   useEffect(() => {
-    loadRequests().catch((requestError) => {
-      setError(requestError.message);
+    if (queryEventId === committeeEventId) return;
+    setQueryEventId(committeeEventId);
+    setRequests([]);
+    setSelected(null);
+    setError("");
+  }, [committeeEventId, queryEventId]);
+
+  useEffect(() => {
+    if (eventsLoading) {
+      setLoading(true);
+      return;
+    }
+
+    if (eventsError || !committeeEventId) {
+      setRequests([]);
+      setSelected(null);
       setLoading(false);
+      return;
+    }
+
+    if (queryEventId !== committeeEventId) return;
+
+    let active = true;
+    setError("");
+    loadRequests(() => active).catch((requestError) => {
+      if (active) {
+        setError(requestError.message);
+        setLoading(false);
+      }
     });
-  }, [loadRequests]);
+    return () => {
+      active = false;
+    };
+  }, [
+    committeeEventId,
+    eventsError,
+    eventsLoading,
+    loadRequests,
+    queryEventId,
+  ]);
 
   const updateAction = async (request, action) => {
     const data = await apiRequest(`/committee/sos/${request._id}`, {
@@ -54,6 +111,11 @@ function CommitteeSOSPage() {
   return (
     <CommitteeLayout title="SOS Center" description="Triage and resolve SOS requests for assigned events.">
       {error && <div className="mb-5"><FormAlert>{error}</FormAlert></div>}
+      {!eventsLoading && !eventsError && committeeEvents.length === 0 && (
+        <p className="mb-5 text-center text-sm text-slate-500">
+          No events are assigned to you yet
+        </p>
+      )}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="grid gap-3 border-b border-slate-100 p-4 md:grid-cols-[1fr_160px_160px]">
           <div className="relative">
@@ -89,7 +151,7 @@ function CommitteeSOSPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {loading ? (
+              {loading || queryEventId !== committeeEventId ? (
                 <tr><td colSpan="7" className="px-5 py-16 text-center"><LoaderCircle className="mx-auto size-6 animate-spin text-brand-600" /></td></tr>
               ) : requests.length ? requests.map((request) => (
                 <tr key={request._id}>

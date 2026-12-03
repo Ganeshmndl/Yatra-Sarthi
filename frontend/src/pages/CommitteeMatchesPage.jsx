@@ -1,6 +1,10 @@
 import { LoaderCircle } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import CommitteeLayout from "@/components/CommitteeLayout";
+import {
+  CommitteeEventContext,
+  CommitteeEventProvider,
+} from "@/context/CommitteeEventContext";
 import FormAlert from "@/components/FormAlert";
 import StatusBadge from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +22,21 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
 function CommitteeMatchesPage() {
+  return (
+    <CommitteeEventProvider>
+      <CommitteeMatchesContent />
+    </CommitteeEventProvider>
+  );
+}
+
+function CommitteeMatchesContent() {
   const { token } = useAuth();
+  const {
+    committeeEvents,
+    committeeEventId,
+    loading: eventsLoading,
+    error: eventsError,
+  } = useContext(CommitteeEventContext);
   const [matches, setMatches] = useState([]);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
@@ -31,23 +49,70 @@ function CommitteeMatchesPage() {
     meetingTime: "",
     matchNotes: "",
   });
+  const [queryEventId, setQueryEventId] = useState(committeeEventId);
 
-  const loadMatches = useCallback(async () => {
+  const loadMatches = useCallback(async (isActive = () => true) => {
     setLoading(true);
-    const params = new URLSearchParams(status ? { status } : {});
+    const params = new URLSearchParams({
+      eventId: committeeEventId,
+      ...(status ? { status } : {}),
+    });
     const data = await apiRequest(`/committee/matches?${params}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
+    if (!isActive()) return;
     setMatches(data.matches);
     setLoading(false);
-  }, [status, token]);
+  }, [committeeEventId, status, token]);
 
   useEffect(() => {
-    loadMatches().catch((requestError) => {
-      setError(requestError.message);
-      setLoading(false);
+    if (queryEventId === committeeEventId) return;
+    setQueryEventId(committeeEventId);
+    setMatches([]);
+    setSelectedMatch(null);
+    setPrepForm({
+      helpDeskLocation: "",
+      committeeContactName: "",
+      committeeContactNumber: "",
+      meetingTime: "",
+      matchNotes: "",
     });
-  }, [loadMatches]);
+    setError("");
+  }, [committeeEventId, queryEventId]);
+
+  useEffect(() => {
+    if (eventsLoading) {
+      setLoading(true);
+      return;
+    }
+
+    if (eventsError || !committeeEventId) {
+      setMatches([]);
+      setSelectedMatch(null);
+      setLoading(false);
+      return;
+    }
+
+    if (queryEventId !== committeeEventId) return;
+
+    let active = true;
+    setError("");
+    loadMatches(() => active).catch((requestError) => {
+      if (active) {
+        setError(requestError.message);
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    committeeEventId,
+    eventsError,
+    eventsLoading,
+    loadMatches,
+    queryEventId,
+  ]);
 
   const updateStatus = async (match, nextStatus) => {
     const data = await apiRequest(`/committee/matches/${match._id}/status`, {
@@ -101,6 +166,15 @@ function CommitteeMatchesPage() {
           <FormAlert>{error}</FormAlert>
         </div>
       )}
+      {!eventsLoading && !eventsError && committeeEvents.length === 0 ? (
+        <p className="py-8 text-center text-slate-500">
+          No events are assigned to you yet
+        </p>
+      ) : eventsLoading || loading || queryEventId !== committeeEventId ? (
+        <div className="grid min-h-72 place-items-center">
+          <LoaderCircle className="size-7 animate-spin text-brand-600" />
+        </div>
+      ) : (
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="font-bold text-slate-950">Case matches</h2>
@@ -208,10 +282,9 @@ function CommitteeMatchesPage() {
           </p>
         )}
       </div>
+      )}
 
-      {/* Prepare Reunification Form */}
-      {console.log("selectedMatch state:", selectedMatch)}
-      {selectedMatch && (
+      {selectedMatch && committeeEventId && (
         <form
           className="mt-8 mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
           onSubmit={(e) => {

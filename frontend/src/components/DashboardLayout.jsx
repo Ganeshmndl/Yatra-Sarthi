@@ -20,10 +20,13 @@ function DashboardLayout({ title, description }) {
   };
 
   return (
-    <main className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-18 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link to="/" className="flex items-center gap-2.5">
+    <main className="w-full min-h-screen bg-slate-50">
+      <header className="w-full border-b border-slate-200 bg-white">
+        <div className="flex h-18 w-full items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link
+            to="/"
+            className="flex shrink-0 items-center gap-2.5 whitespace-nowrap"
+          >
             <span className="grid size-10 place-items-center rounded-xl bg-brand-600 text-white">
               <HeartHandshake className="size-5" />
             </span>
@@ -31,14 +34,18 @@ function DashboardLayout({ title, description }) {
               Crowd<span className="text-brand-600">Care</span>
             </span>
           </Link>
-          <Button variant="outline" onClick={handleLogout}>
+          <Button
+            variant="outline"
+            className="shrink-0 whitespace-nowrap"
+            onClick={handleLogout}
+          >
             <LogOut className="size-4" />
             Logout
           </Button>
         </div>
       </header>
 
-      <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+      <section className="w-full px-4 py-14 sm:px-6 lg:px-8">
         <div className="rounded-3xl border border-slate-200 bg-white p-7 shadow-sm sm:p-10">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
             <div>

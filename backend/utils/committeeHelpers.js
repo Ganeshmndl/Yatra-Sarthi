@@ -16,6 +16,31 @@ const requireAssignedEvents = async (req, res) => {
   return eventIds;
 };
 
+const resolveSelectedEventIds = async (req, res) => {
+  const eventIds = await getAssignedEventIds(req.user._id);
+  const requestedEventId = req.query.eventId;
+
+  if (requestedEventId === undefined) {
+    if (eventIds.length === 0) {
+      res.status(403);
+      throw new Error("No events are assigned to this committee account");
+    }
+    return eventIds;
+  }
+
+  const isAssigned =
+    typeof requestedEventId === "string" &&
+    eventIds.some(
+      (assignedEventId) => assignedEventId.toString() === requestedEventId,
+    );
+  if (!isAssigned) {
+    res.status(403);
+    throw new Error("Event is not assigned to this committee account");
+  }
+
+  return [requestedEventId];
+};
+
 const parseListQuery = (query, allowedSortFields) => {
   const page = Math.max(1, Number.parseInt(query.page, 10) || 1);
   const limit = Math.min(50, Math.max(1, Number.parseInt(query.limit, 10) || 10));
@@ -30,4 +55,10 @@ const parseListQuery = (query, allowedSortFields) => {
 const escapeRegex = (value = "") =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export { escapeRegex, getAssignedEventIds, parseListQuery, requireAssignedEvents };
+export {
+  escapeRegex,
+  getAssignedEventIds,
+  parseListQuery,
+  requireAssignedEvents,
+  resolveSelectedEventIds,
+};

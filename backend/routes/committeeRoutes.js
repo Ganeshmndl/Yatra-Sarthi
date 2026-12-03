@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   createMatch,
+  getCommitteeEvents,
   getDashboard,
   listMatches,
   listReports,
@@ -17,6 +18,7 @@ import { requireCommitteeOnly } from "../middleware/roleMiddleware.js";
 const router = Router();
 router.use(protect, requireCommitteeOnly);
 
+router.get("/events", getCommitteeEvents);
 router.get("/dashboard", getDashboard);
 router.get("/missing-reports", listReports("missing"));
 router.get("/found-reports", listReports("found"));

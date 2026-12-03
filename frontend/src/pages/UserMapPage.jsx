@@ -146,6 +146,19 @@ function UserMapPage() {
     );
   };
 
+  if (!selectedEvent?._id) {
+    return (
+      <UserModuleLayout
+        title="Event Map"
+        description="View event infrastructure"
+      >
+        <p className="py-8 text-center text-slate-500">
+          Select an event to view the map
+        </p>
+      </UserModuleLayout>
+    );
+  }
+
   if (loading) {
     return (
       <UserModuleLayout
@@ -268,7 +281,7 @@ function UserMapPage() {
             <div className="h-[600px] rounded-2xl overflow-hidden border border-slate-200 shadow-sm relative">
               <MapContainer
                 ref={mapRef}
-                center={[27.7172, 85.324]}
+                center={[19.9975, 73.7898]}
                 zoom={16}
                 style={{ height: "100%", width: "100%" }}
               >

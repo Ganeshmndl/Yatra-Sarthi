@@ -1,20 +1,21 @@
 import {
-  BellRing,
   FileSearch,
   GitCompareArrows,
   HeartHandshake,
   Home,
   LogOut,
   MapPin,
-  Menu,
   ShieldCheck,
   Siren,
-  X,
 } from "lucide-react";
-import { useState } from "react";
+import { useContext } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import NotificationBell from "@/components/NotificationBell";
+import {
+  CommitteeEventContext,
+  CommitteeEventProvider,
+} from "@/context/CommitteeEventContext";
 import useAuth from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 
@@ -28,9 +29,42 @@ const navItems = [
 ];
 
 function CommitteeLayout({ title, description, actions, children }) {
-  const { logout, user } = useAuth();
+  const eventContext = useContext(CommitteeEventContext);
+  if (!eventContext) {
+    return (
+      <CommitteeEventProvider>
+        <CommitteeLayoutContent
+          title={title}
+          description={description}
+          actions={actions}
+        >
+          {children}
+        </CommitteeLayoutContent>
+      </CommitteeEventProvider>
+    );
+  }
+
+  return (
+    <CommitteeLayoutContent
+      title={title}
+      description={description}
+      actions={actions}
+    >
+      {children}
+    </CommitteeLayoutContent>
+  );
+}
+
+function CommitteeLayoutContent({ title, description, actions, children }) {
+  const { logout } = useAuth();
+  const {
+    committeeEvents,
+    committeeEventId,
+    setCommitteeEventId,
+    loading: eventsLoading,
+    error: eventsError,
+  } = useContext(CommitteeEventContext);
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
 
   const handleLogout = () => {
     logout();
@@ -38,26 +72,29 @@ function CommitteeLayout({ title, description, actions, children }) {
   };
 
   return (
-    <main className="min-h-screen bg-[#f7f8fa]">
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
-          <Link to="/committee/dashboard" className="flex items-center gap-2.5">
+    <main className="w-full min-h-screen bg-[#f7f8fa]">
+      <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 bg-white/95 backdrop-blur">
+        <div className="flex h-16 w-full items-center gap-1 px-4 sm:gap-4 sm:px-6 lg:px-8">
+          <Link
+            to="/committee/dashboard"
+            className="flex shrink-0 items-center gap-2.5 whitespace-nowrap"
+          >
             <span className="grid size-9 place-items-center rounded-xl bg-slate-950 text-white">
               <HeartHandshake className="size-4" />
             </span>
-            <span className="hidden font-extrabold tracking-tight sm:inline">
+            <span className="font-extrabold tracking-tight">
               Yatra Saarthi
             </span>
           </Link>
 
-          <nav className="ml-6 hidden items-center gap-1 lg:flex">
+          <nav className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto">
             {navItems.map(([to, label, Icon]) => (
               <NavLink
                 key={to}
                 to={to}
                 className={({ isActive }) =>
                   cn(
-                    "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition",
+                    "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition",
                     isActive
                       ? "bg-slate-100 text-slate-950"
                       : "text-slate-500 hover:text-slate-950",
@@ -70,10 +107,9 @@ function CommitteeLayout({ title, description, actions, children }) {
             ))}
           </nav>
 
-          <div className="ml-auto hidden items-center gap-3 sm:flex">
-            <span className="flex max-w-56 items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">
-              <BellRing className="size-4 shrink-0 text-brand-600" />
-              <span className="truncate">{user.name}</span>
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
+            <span className="whitespace-nowrap rounded-lg border border-slate-200 px-1.5 py-2 text-[10px] font-semibold text-slate-600 sm:px-3 sm:text-xs">
+              Committee
             </span>
             <NotificationBell />
             <Button
@@ -85,48 +121,41 @@ function CommitteeLayout({ title, description, actions, children }) {
               <LogOut className="size-4" />
             </Button>
           </div>
-
-          <Button
-            variant="ghost"
-            size="icon"
-            className="ml-auto lg:hidden"
-            onClick={() => setOpen((value) => !value)}
-            aria-label="Toggle navigation"
-          >
-            {open ? <X /> : <Menu />}
-          </Button>
         </div>
 
-        {open && (
-          <nav className="border-t border-slate-100 bg-white p-3 lg:hidden">
-            {navItems.map(([to, label, Icon]) => (
-              <NavLink
-                key={to}
-                to={to}
-                onClick={() => setOpen(false)}
-                className={({ isActive }) =>
-                  cn(
-                    "flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold",
-                    isActive ? "bg-slate-100 text-slate-950" : "text-slate-600",
-                  )
-                }
+        <div className="w-full px-4 py-2 sm:px-6 lg:px-8">
+          <div className="flex justify-end">
+            <label className="flex w-full items-center gap-2 text-xs font-semibold text-slate-600 sm:w-auto">
+              <span className="shrink-0">Event</span>
+              <select
+                aria-label="Select committee event"
+                value={committeeEventId}
+                disabled={eventsLoading || committeeEvents.length === 0}
+                onChange={(event) => setCommitteeEventId(event.target.value)}
+                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 disabled:bg-slate-100 sm:w-72"
               >
-                <Icon className="size-4" />
-                {label}
-              </NavLink>
-            ))}
-            <button
-              onClick={handleLogout}
-              className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-red-600"
-            >
-              <LogOut className="size-4" />
-              Logout
-            </button>
-          </nav>
-        )}
+                {committeeEvents.length === 0 ? (
+                  <option value="">
+                    {eventsLoading
+                      ? "Loading events"
+                      : eventsError
+                        ? "Could not load events"
+                        : "No assigned events"}
+                  </option>
+                ) : (
+                  committeeEvents.map((event) => (
+                    <option key={event._id} value={event._id}>
+                      {event.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+          </div>
+        </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+      <div className="w-full px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-sm font-semibold text-slate-500">
@@ -141,6 +170,11 @@ function CommitteeLayout({ title, description, actions, children }) {
           </div>
           {actions}
         </div>
+        {eventsError && (
+          <p className="mt-4 text-sm text-red-600" role="alert">
+            Could not load events
+          </p>
+        )}
         <div className="mt-8">{children}</div>
       </div>
     </main>

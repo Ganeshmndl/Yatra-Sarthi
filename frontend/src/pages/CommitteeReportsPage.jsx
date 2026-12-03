@@ -1,6 +1,10 @@
 import { ChevronLeft, ChevronRight, Eye, LoaderCircle, Search } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import CommitteeLayout from "@/components/CommitteeLayout";
+import {
+  CommitteeEventContext,
+  CommitteeEventProvider,
+} from "@/context/CommitteeEventContext";
 import CommitteeReportDrawer from "@/components/CommitteeReportDrawer";
 import StatusBadge from "@/components/StatusBadge";
 import FormAlert from "@/components/FormAlert";
@@ -17,34 +21,89 @@ const tabs = [
 ];
 
 function CommitteeReportsPage() {
+  return (
+    <CommitteeEventProvider>
+      <CommitteeReportsContent />
+    </CommitteeEventProvider>
+  );
+}
+
+function CommitteeReportsContent() {
   const { token } = useAuth();
+  const {
+    committeeEvents,
+    committeeEventId,
+    loading: eventsLoading,
+    error: eventsError,
+  } = useContext(CommitteeEventContext);
   const [type, setType] = useState("missing");
   const [reports, setReports] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [query, setQuery] = useState({ search: "", status: "", sortBy: "createdAt", order: "desc", page: 1 });
+  const [queryEventId, setQueryEventId] = useState(committeeEventId);
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const loadReports = useCallback(async () => {
+  useEffect(() => {
+    if (queryEventId === committeeEventId) return;
+    setQueryEventId(committeeEventId);
+    setQuery((current) => ({ ...current, page: 1 }));
+    setReports([]);
+    setPagination({ page: 1, pages: 1, total: 0 });
+    setSelected(null);
+    setError("");
+  }, [committeeEventId, queryEventId]);
+
+  useEffect(() => {
+    if (eventsLoading) {
+      setLoading(true);
+      return;
+    }
+
+    if (eventsError || !committeeEventId) {
+      setReports([]);
+      setSelected(null);
+      setLoading(false);
+      return;
+    }
+
+    if (queryEventId !== committeeEventId) return;
+
+    let active = true;
     setLoading(true);
+    setError("");
     const params = new URLSearchParams(
       Object.entries(query).filter(([, value]) => value !== ""),
     );
-    const data = await apiRequest(`/committee/${type}-reports?${params}`, {
+    params.set("eventId", committeeEventId);
+    apiRequest(`/committee/${type}-reports?${params}`, {
       headers: { Authorization: `Bearer ${token}` },
-    });
-    setReports(data.reports);
-    setPagination(data.pagination);
-    setLoading(false);
-  }, [query, token, type]);
+    })
+      .then((data) => {
+        if (!active) return;
+        setReports(data.reports);
+        setPagination(data.pagination);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-  useEffect(() => {
-    loadReports().catch((requestError) => {
-      setError(requestError.message);
-      setLoading(false);
-    });
-  }, [loadReports]);
+    return () => {
+      active = false;
+    };
+  }, [
+    committeeEventId,
+    eventsError,
+    eventsLoading,
+    query,
+    queryEventId,
+    token,
+    type,
+  ]);
 
   const patchReport = async (report, body) => {
     const data = await apiRequest(`/committee/report/${report._id}/${body.decision ? "verify" : "status"}`, {
@@ -70,6 +129,11 @@ function CommitteeReportsPage() {
       description="Search, review, verify, reject, and update reports from assigned events."
     >
       {error && <div className="mb-5"><FormAlert>{error}</FormAlert></div>}
+      {!eventsLoading && !eventsError && committeeEvents.length === 0 && (
+        <p className="mb-5 text-center text-sm text-slate-500">
+          No events are assigned to you yet
+        </p>
+      )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-4 border-b border-slate-100 p-4 lg:flex-row lg:items-center lg:justify-between">
@@ -132,7 +196,7 @@ function CommitteeReportsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {loading ? (
+              {loading || queryEventId !== committeeEventId ? (
                 <tr><td colSpan="8" className="px-5 py-16 text-center"><LoaderCircle className="mx-auto size-6 animate-spin text-brand-600" /></td></tr>
               ) : reports.length ? reports.map((report) => (
                 <tr key={report._id} className="align-middle">

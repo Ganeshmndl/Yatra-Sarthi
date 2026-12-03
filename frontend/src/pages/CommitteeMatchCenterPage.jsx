@@ -1,6 +1,10 @@
 import { CheckCircle2, GitCompareArrows, LoaderCircle } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import CommitteeLayout from "@/components/CommitteeLayout";
+import {
+  CommitteeEventContext,
+  CommitteeEventProvider,
+} from "@/context/CommitteeEventContext";
 import FormAlert from "@/components/FormAlert";
 import StatusBadge from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +20,21 @@ const labelForFound = (report) =>
   `Approx ${report.approxAge} · ${report.foundLocation} · ${report.helpDesk}`;
 
 function CommitteeMatchCenterPage() {
+  return (
+    <CommitteeEventProvider>
+      <CommitteeMatchCenterContent />
+    </CommitteeEventProvider>
+  );
+}
+
+function CommitteeMatchCenterContent() {
   const { token } = useAuth();
+  const {
+    committeeEvents,
+    committeeEventId,
+    loading: eventsLoading,
+    error: eventsError,
+  } = useContext(CommitteeEventContext);
   const [missingReports, setMissingReports] = useState([]);
   const [foundReports, setFoundReports] = useState([]);
   const [missingId, setMissingId] = useState("");
@@ -25,27 +43,79 @@ function CommitteeMatchCenterPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [queryEventId, setQueryEventId] = useState(committeeEventId);
 
   useEffect(() => {
     loadFaceModels();
   }, []);
 
   useEffect(() => {
+    if (queryEventId === committeeEventId) return;
+    setQueryEventId(committeeEventId);
+    setMissingReports([]);
+    setFoundReports([]);
+    setMissingId("");
+    setFoundId("");
+    setMatch(null);
+    setError("");
+  }, [committeeEventId, queryEventId]);
+
+  useEffect(() => {
+    if (eventsLoading) {
+      setLoading(true);
+      return;
+    }
+
+    if (eventsError || !committeeEventId) {
+      setMissingReports([]);
+      setFoundReports([]);
+      setMissingId("");
+      setFoundId("");
+      setMatch(null);
+      setLoading(false);
+      return;
+    }
+
+    if (queryEventId !== committeeEventId) return;
+
+    let active = true;
+    setLoading(true);
+    setError("");
+    const reportParams = new URLSearchParams({
+      limit: "50",
+      status: "verified",
+      eventId: committeeEventId,
+    });
     Promise.all([
-      apiRequest("/committee/missing-reports?limit=50&status=verified", {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
-      apiRequest("/committee/found-reports?limit=50&status=verified", {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
+      apiRequest(
+        `/committee/missing-reports?${reportParams}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      ),
+      apiRequest(
+        `/committee/found-reports?${reportParams}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      ),
     ])
       .then(([missing, found]) => {
+        if (!active) return;
         setMissingReports(missing.reports);
         setFoundReports(found.reports);
       })
-      .catch((requestError) => setError(requestError.message))
-      .finally(() => setLoading(false));
-  }, [token]);
+      .catch((requestError) => {
+        if (active) setError(requestError.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [committeeEventId, eventsError, eventsLoading, queryEventId, token]);
 
   const selectedPair = useMemo(
     () => ({
@@ -125,7 +195,11 @@ function CommitteeMatchCenterPage() {
           <FormAlert>{error}</FormAlert>
         </div>
       )}
-      {loading ? (
+      {!eventsLoading && !eventsError && committeeEvents.length === 0 ? (
+        <p className="py-8 text-center text-slate-500">
+          No events are assigned to you yet
+        </p>
+      ) : eventsLoading || loading || queryEventId !== committeeEventId ? (
         <div className="grid min-h-72 place-items-center">
           <LoaderCircle className="size-7 animate-spin text-brand-600" />
         </div>
