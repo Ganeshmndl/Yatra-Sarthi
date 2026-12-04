@@ -214,7 +214,16 @@ function CommitteeReportsContent() {
                     ) : report.foundLocation}
                   </td>
                   <td className="px-5 py-4 text-slate-600">{getEventName(report)}</td>
-                  <td className="px-5 py-4"><StatusBadge status={report.reviewStatus} /></td>
+                  <td className="px-5 py-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={report.reviewStatus} />
+                      {report.possibleDuplicate && (
+                        <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+                          Possible duplicate
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td className="px-5 py-4">
                     <div className="flex gap-2">
                       <Button size="sm" variant="outline" onClick={() => setSelected(report)}><Eye className="size-3.5" />View</Button>

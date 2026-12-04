@@ -5,6 +5,7 @@ import {
   requireSelectedEvent,
   uploadedPhoto,
 } from "../utils/recordHelpers.js";
+import { guardReportSubmission } from "../utils/reportSubmissionGuard.js";
 import { normalizeIndianMobile } from "../utils/validators.js";
 import { createNotification } from "./notificationController.js";
 
@@ -74,6 +75,17 @@ const createMissingReport = async (req, res) => {
   }
 
   try {
+    const possibleDuplicate = await guardReportSubmission({
+      Model: MissingReport,
+      req,
+      res,
+      reportType: "missing",
+      nameField: "name",
+      ageField: "age",
+      name: req.body.name,
+      age: req.body.age,
+      gender: req.body.gender,
+    });
     let faceDescriptor = null;
     if (req.body.faceDescriptor) {
       try {
@@ -89,6 +101,7 @@ const createMissingReport = async (req, res) => {
       userId: req.user._id,
       eventId: req.user.eventId,
       faceDescriptor,
+      possibleDuplicate,
     });
 
     // Get event to find committee members

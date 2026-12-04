@@ -5,6 +5,7 @@ import {
   requireSelectedEvent,
   uploadedPhoto,
 } from "../utils/recordHelpers.js";
+import { guardReportSubmission } from "../utils/reportSubmissionGuard.js";
 import { normalizeIndianMobile } from "../utils/validators.js";
 import { createNotification } from "./notificationController.js";
 
@@ -58,6 +59,17 @@ const createFoundReport = async (req, res) => {
     throw new Error("Photo is required");
   }
   try {
+    const possibleDuplicate = await guardReportSubmission({
+      Model: FoundReport,
+      req,
+      res,
+      reportType: "found",
+      nameField: "foundPersonName",
+      ageField: "approxAge",
+      name: req.body.foundPersonName,
+      age: req.body.approxAge,
+      gender: req.body.gender,
+    });
     let faceDescriptor = null;
     if (req.body.faceDescriptor) {
       try {
@@ -73,6 +85,7 @@ const createFoundReport = async (req, res) => {
       userId: req.user._id,
       eventId: req.user.eventId,
       faceDescriptor,
+      possibleDuplicate,
     });
 
     // Get event to find committee members

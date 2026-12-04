@@ -69,6 +69,10 @@ const foundReportSchema = new mongoose.Schema(
       default: "pending",
       index: true,
     },
+    possibleDuplicate: {
+      type: Boolean,
+      default: false,
+    },
     reviewedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
