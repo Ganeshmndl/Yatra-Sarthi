@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 const statuses = ["upcoming", "active", "completed", "cancelled"];
+const visibilities = ["public", "private"];
 const textFields = [
   ["name", "Event name", 120],
   ["province", "Province", 80],
@@ -81,6 +82,15 @@ const validateEventPayload = (req, res, next) => {
     }
 
     normalized.status = status;
+  }
+
+  if (Object.hasOwn(req.body, "visibility")) {
+    if (!visibilities.includes(req.body.visibility)) {
+      res.status(400);
+      throw new Error(`Visibility must be one of: ${visibilities.join(", ")}`);
+    }
+
+    normalized.visibility = req.body.visibility;
   }
 
   if (Object.hasOwn(req.body, "description")) {

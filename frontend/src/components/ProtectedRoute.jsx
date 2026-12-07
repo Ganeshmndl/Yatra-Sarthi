@@ -19,11 +19,23 @@ function ProtectedRoute({ allowedRoles, children, requireEvent = false }) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
+  if (
+    user.role === "checkin_staff" &&
+    location.pathname !== "/checkin" &&
+    !location.pathname.startsWith("/checkin/")
+  ) {
+    return <Navigate to="/checkin" replace />;
+  }
+
   if (allowedRoles?.length && !allowedRoles.includes(user.role)) {
     return <Navigate to={getDashboardPath(user.role)} replace />;
   }
 
-  if (requireEvent && (!user.eventId || !selectedEvent)) {
+  if (
+    requireEvent &&
+    location.pathname !== "/select-event" &&
+    (!user.eventId || !selectedEvent)
+  ) {
     return <Navigate to="/select-event" replace />;
   }
 

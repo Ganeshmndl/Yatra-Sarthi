@@ -1,5 +1,5 @@
 import Event from "../models/Event.js";
-import User from "../models/User.js";
+import clearEventSelection from "../utils/clearEventSelection.js";
 
 const getEvents = async (_req, res) => {
   const events = await Event.find().sort({ startDate: 1, createdAt: -1 });
@@ -44,7 +44,7 @@ const deleteEvent = async (req, res) => {
     throw new Error("Event not found");
   }
 
-  await User.updateMany({ eventId: event._id }, { $set: { eventId: null } });
+  await clearEventSelection(event._id);
   res.status(200).json({ message: "Event deleted successfully" });
 };
 

@@ -4,6 +4,8 @@ import { apiRequest } from "@/lib/api";
 
 const TOKEN_KEY = "crowdcare_token";
 const EVENT_KEY = "crowdcare_selected_event";
+const PRIVATE_PASS_KEY = "crowdcare_private_pass";
+const PRIVATE_PASS_OPEN_KEY = "crowdcare_private_pass_open";
 
 const readStoredEvent = () => {
   try {
@@ -14,19 +16,58 @@ const readStoredEvent = () => {
   }
 };
 
+const readStoredPrivatePassState = () => {
+  try {
+    const pass = JSON.parse(sessionStorage.getItem(PRIVATE_PASS_KEY));
+    const validPass = pass && typeof pass.qrPayload === "string" ? pass : null;
+    return {
+      pass: validPass,
+      open:
+        Boolean(validPass) &&
+        sessionStorage.getItem(PRIVATE_PASS_OPEN_KEY) === "true",
+      identifier: "",
+    };
+  } catch {
+    sessionStorage.removeItem(PRIVATE_PASS_KEY);
+    sessionStorage.removeItem(PRIVATE_PASS_OPEN_KEY);
+    return { pass: null, open: false, identifier: "" };
+  }
+};
+
 function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
   const [selectedEvent, setSelectedEvent] = useState(readStoredEvent);
+  const [privatePassState, setPrivatePassState] = useState(
+    readStoredPrivatePassState,
+  );
   const [loading, setLoading] = useState(true);
+
+  const savePrivatePass = useCallback((pass, identifier) => {
+    sessionStorage.setItem(PRIVATE_PASS_KEY, JSON.stringify(pass));
+    sessionStorage.setItem(PRIVATE_PASS_OPEN_KEY, "true");
+    setPrivatePassState({ pass, open: true, identifier });
+  }, []);
+
+  const closePrivatePass = useCallback(() => {
+    sessionStorage.setItem(PRIVATE_PASS_OPEN_KEY, "false");
+    setPrivatePassState((current) => ({ ...current, open: false }));
+  }, []);
+
+  const clearPrivatePass = useCallback(() => {
+    sessionStorage.removeItem(PRIVATE_PASS_KEY);
+    sessionStorage.removeItem(PRIVATE_PASS_OPEN_KEY);
+    setPrivatePassState({ pass: null, open: false, identifier: "" });
+  }, []);
 
   const logout = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(EVENT_KEY);
+    clearPrivatePass();
     setToken(null);
     setUser(null);
     setSelectedEvent(null);
-  }, []);
+  }, [clearPrivatePass]);
 
   const updateUserProfile = useCallback((profileUser) => {
     setUser((currentUser) =>
@@ -34,7 +75,7 @@ function AuthProvider({ children }) {
     );
   }, []);
 
-  const loadUser = useCallback(async () => {
+  const loadUser = useCallback(async ({ showLoading = true } = {}) => {
     const storedToken = localStorage.getItem(TOKEN_KEY);
 
     if (!storedToken) {
@@ -42,7 +83,7 @@ function AuthProvider({ children }) {
       return null;
     }
 
-    setLoading(true);
+    if (showLoading) setLoading(true);
 
     try {
       const data = await apiRequest("/auth/me", {
@@ -73,7 +114,7 @@ function AuthProvider({ children }) {
       logout();
       throw error;
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }, [logout]);
 
@@ -82,6 +123,7 @@ function AuthProvider({ children }) {
   }, [loadUser]);
 
   const persistSession = useCallback((data) => {
+    clearPrivatePass();
     localStorage.setItem(TOKEN_KEY, data.token);
     setToken(data.token);
     setUser(data.user);
@@ -93,7 +135,7 @@ function AuthProvider({ children }) {
     }
 
     return data.user;
-  }, []);
+  }, [clearPrivatePass]);
 
   const login = useCallback(
     async (credentials) => {
@@ -133,6 +175,13 @@ function AuthProvider({ children }) {
     [token],
   );
 
+  useEffect(() => {
+    const passOwnerId = privatePassState.pass?.userId;
+    if (user?.id && passOwnerId && user.id !== passOwnerId) {
+      clearPrivatePass();
+    }
+  }, [clearPrivatePass, privatePassState.pass?.userId, user?.id]);
+
   const value = useMemo(
     () => ({
       user,
@@ -140,12 +189,17 @@ function AuthProvider({ children }) {
       isAuthenticated: Boolean(user && token),
       loading,
       selectedEvent,
+      privatePass: privatePassState.pass,
+      privatePassOpen: privatePassState.open,
+      privatePassIdentifier: privatePassState.identifier,
       login,
       logout,
       register,
       selectEvent,
       loadUser,
       updateUserProfile,
+      savePrivatePass,
+      closePrivatePass,
     }),
     [
       loadUser,
@@ -155,9 +209,12 @@ function AuthProvider({ children }) {
       register,
       selectEvent,
       selectedEvent,
+      privatePassState,
       token,
       updateUserProfile,
       user,
+      savePrivatePass,
+      closePrivatePass,
     ],
   );
 

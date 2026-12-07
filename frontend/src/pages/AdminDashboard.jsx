@@ -29,6 +29,7 @@ import {
 } from "recharts";
 import AdminLayout from "@/components/AdminLayout";
 import FormAlert from "@/components/FormAlert";
+import GuestManagementDialog from "@/components/GuestManagementDialog";
 import StatusBadge from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -60,6 +61,7 @@ const initialEventForm = {
   capacity: "",
   description: "",
   status: "upcoming",
+  visibility: "public",
   committeeIds: [],
 };
 
@@ -102,6 +104,7 @@ function AdminDashboard() {
   const [dashboard, setDashboard] = useState(null);
   const [users, setUsers] = useState([]);
   const [committees, setCommittees] = useState([]);
+  const [checkInStaff, setCheckInStaff] = useState([]);
   const [events, setEvents] = useState([]);
   const [mapLocations, setMapLocations] = useState([]);
   const [search, setSearch] = useState("");
@@ -130,12 +133,13 @@ function AdminDashboard() {
     );
   }, [mapLocations, selectedEventFilter]);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     const [
       dashboardData,
       usersData,
       committeesData,
+      checkInStaffData,
       eventsData,
       locationsData,
     ] = await Promise.all([
@@ -145,15 +149,19 @@ function AdminDashboard() {
         { headers: authHeaders },
       ),
       apiRequest("/admin/committees", { headers: authHeaders }),
+      apiRequest("/admin/users?role=checkin_staff", {
+        headers: authHeaders,
+      }),
       apiRequest("/admin/events", { headers: authHeaders }),
       apiRequest("/admin/map-locations", { headers: authHeaders }),
     ]);
     setDashboard(dashboardData);
     setUsers(usersData.users);
     setCommittees(committeesData.committees);
+    setCheckInStaff(checkInStaffData.users);
     setEvents(eventsData.events);
     setMapLocations(locationsData.locations);
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, [authHeaders, search]);
 
   useEffect(() => {
@@ -162,6 +170,14 @@ function AdminDashboard() {
       setLoading(false);
     });
   }, [loadAll]);
+
+  const refreshAfterUserAction = async () => {
+    try {
+      await loadAll({ silent: true });
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
 
   const updateUser = async (user, patch) => {
     const data = await apiRequest(`/admin/users/${user._id}`, {
@@ -172,7 +188,13 @@ function AdminDashboard() {
     setUsers((current) =>
       current.map((item) => (item._id === user._id ? data.user : item)),
     );
-    await loadAll();
+    setCheckInStaff((current) => {
+      const withoutUser = current.filter((item) => item._id !== user._id);
+      return data.user.role === "checkin_staff"
+        ? [...withoutUser, data.user]
+        : withoutUser;
+    });
+    await refreshAfterUserAction();
   };
 
   const resetUserEventLock = async (user) => {
@@ -186,15 +208,19 @@ function AdminDashboard() {
     setUsers((current) =>
       current.map((item) => (item._id === user._id ? data.user : item)),
     );
+    await refreshAfterUserAction();
   };
 
   const deleteUser = async (user) => {
-    if (!window.confirm(`Delete ${user.name}?`)) return;
     await apiRequest(`/admin/users/${user._id}`, {
       method: "DELETE",
       headers: authHeaders,
     });
-    await loadAll();
+    setUsers((current) => current.filter((item) => item._id !== user._id));
+    setCheckInStaff((current) =>
+      current.filter((item) => item._id !== user._id),
+    );
+    await refreshAfterUserAction();
   };
 
   const openEventForm = (event = null) => {
@@ -214,6 +240,7 @@ function AdminDashboard() {
             capacity: event.capacity,
             description: event.description || "",
             status: event.status,
+            visibility: event.visibility || "public",
             committeeIds:
               event.committeeIds?.map(
                 (committee) => committee._id || committee,
@@ -269,6 +296,15 @@ function AdminDashboard() {
       method: "PATCH",
       headers: authHeaders,
       body: JSON.stringify({ committeeId, action }),
+    });
+    await loadAll();
+  };
+
+  const assignCheckInStaff = async (event, staffId, action) => {
+    await apiRequest(`/admin/events/${event._id}/assign-checkin-staff`, {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ staffId, action }),
     });
     await loadAll();
   };
@@ -418,6 +454,7 @@ function AdminDashboard() {
             <EventsPanel
               events={events}
               committees={committees}
+              checkInStaff={checkInStaff}
               showEventForm={showEventForm}
               setShowEventForm={setShowEventForm}
               eventForm={eventForm}
@@ -431,6 +468,7 @@ function AdminDashboard() {
               deleteEvent={deleteEvent}
               updateEventStatus={updateEventStatus}
               assignCommittee={assignCommittee}
+              assignCheckInStaff={assignCheckInStaff}
             />
           )}
 
@@ -1325,6 +1363,9 @@ function UsersPanel({
   const [statusFilter, setStatusFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [actionFeedback, setActionFeedback] = useState(null);
+  const [confirmation, setConfirmation] = useState(null);
+  const [confirmationLoading, setConfirmationLoading] = useState(false);
+  const [confirmationError, setConfirmationError] = useState("");
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -1332,16 +1373,27 @@ function UsersPanel({
     return () => window.clearInterval(intervalId);
   }, []);
 
+  useEffect(() => {
+    if (!confirmation || confirmationLoading) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setConfirmation(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [confirmation, confirmationLoading]);
+
   const roleLabels = {
     user: "User",
     committee: "Committee",
     admin: "Admin",
+    checkin_staff: "Check-In Staff",
   };
   const roleCounts = {
     all: users.length,
     user: users.filter((user) => user.role === "user").length,
     committee: users.filter((user) => user.role === "committee").length,
     admin: users.filter((user) => user.role === "admin").length,
+    checkin_staff: users.filter((user) => user.role === "checkin_staff").length,
   };
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const filteredUsers = users.filter((user) => {
@@ -1367,7 +1419,16 @@ function UsersPanel({
                   String(committee?._id || committee) === String(user._id),
               ),
           )
-        : String(userEventId) === eventFilter);
+        : user.role === "checkin_staff"
+          ? events.some(
+              (event) =>
+                event._id === eventFilter &&
+                event.checkInStaffIds?.some(
+                  (staffId) =>
+                    String(staffId?._id || staffId) === String(user._id),
+                ),
+            )
+          : String(userEventId) === eventFilter);
     const matchesStatus =
       !statusFilter ||
       (statusFilter === "active" ? user.isActive : !user.isActive);
@@ -1382,50 +1443,93 @@ function UsersPanel({
   const closeActionMenu = (event) => {
     event.currentTarget.closest("details")?.removeAttribute("open");
   };
-  const changeRole = (event, user, role) => {
+  const openConfirmation = (event, user, action, role = null) => {
     closeActionMenu(event);
-    if (
-      user.role === role ||
-      (currentUser?.role === "admin" && currentUser?._id === user._id)
-    ) {
-      return;
-    }
-    if (
-      window.confirm(
-        `Change ${user.name}'s role from ${roleLabels[user.role]} to ${roleLabels[role]}?`,
-      )
-    ) {
-      updateUser(user, { role });
-    }
+    setConfirmationError("");
+    setConfirmation({ user, action, role });
   };
-  const handleResetEventLock = async (event, user) => {
-    closeActionMenu(event);
-    if (
-      !window.confirm(
-        `Reset the event switch lock for ${user.name}? They will be able to switch events immediately.`,
-      )
-    ) {
-      return;
-    }
-
+  const closeConfirmation = () => {
+    if (confirmationLoading) return;
+    setConfirmation(null);
+    setConfirmationError("");
+  };
+  const handleConfirmAction = async () => {
+    if (!confirmation || confirmationLoading) return;
+    setConfirmationLoading(true);
+    setConfirmationError("");
     setActionFeedback(null);
     try {
-      await resetUserEventLock(user);
+      const { action, role, user } = confirmation;
+      let successMessage;
+      if (action === "changeRole") {
+        await updateUser(user, { role });
+        setActiveRoleTab(role);
+        successMessage = `${user.name}'s role was changed to ${roleLabels[role]}.`;
+      } else if (action === "disable") {
+        await updateUser(user, { isActive: false });
+        successMessage = `${user.name}'s account was disabled.`;
+      } else if (action === "enable") {
+        await updateUser(user, { isActive: true });
+        successMessage = `${user.name}'s account was enabled.`;
+      } else if (action === "delete") {
+        await deleteUser(user);
+        successMessage = `${user.name}'s account was deleted.`;
+      } else if (action === "resetEventLock") {
+        await resetUserEventLock(user);
+        successMessage = `Event switch lock reset for ${user.name}.`;
+      }
+      setConfirmation(null);
       setActionFeedback({
         type: "success",
-        message: `Event switch lock reset for ${user.name}.`,
+        message: successMessage,
       });
     } catch (requestError) {
-      setActionFeedback({
-        type: "error",
-        message: requestError.message,
-      });
+      setConfirmationError(requestError.message);
+    } finally {
+      setConfirmationLoading(false);
     }
   };
 
+  const confirmationDetails = confirmation
+    ? {
+        changeRole: {
+          title: "Change user role?",
+          description: `Update ${confirmation.user.name}'s access and permissions.`,
+          confirmLabel: "Change role",
+          danger: false,
+        },
+        disable: {
+          title: "Disable user?",
+          description: "This account will no longer be able to sign in.",
+          confirmLabel: "Disable user",
+          danger: true,
+        },
+        enable: {
+          title: "Enable user?",
+          description: "This account will be able to sign in again.",
+          confirmLabel: "Enable user",
+          danger: false,
+        },
+        delete: {
+          title: "Delete user?",
+          description: "This permanently removes the account and cannot be undone.",
+          confirmLabel: "Delete user",
+          danger: true,
+        },
+        resetEventLock: {
+          title: "Reset event switch lock?",
+          description:
+            "This user will be able to switch events immediately.",
+          confirmLabel: "Reset lock",
+          danger: false,
+        },
+      }[confirmation.action]
+    : null;
+
   return (
-    <Card className="shadow-sm">
-      <CardContent className="p-0">
+    <>
+      <Card className="shadow-sm">
+        <CardContent className="p-0">
         <div className="space-y-4 border-b border-slate-100 p-5">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <h2 className="font-bold text-slate-950">User management</h2>
@@ -1457,6 +1561,7 @@ function UsersPanel({
               ["user", "Users"],
               ["committee", "Committee"],
               ["admin", "Admins"],
+              ["checkin_staff", "Check-In Staff"],
             ].map(([role, label]) => (
               <button
                 key={role}
@@ -1552,7 +1657,9 @@ function UsersPanel({
                           ? "bg-violet-50 text-violet-700"
                           : user.role === "committee"
                             ? "bg-blue-50 text-blue-700"
-                            : "bg-slate-100 text-slate-700"
+                            : user.role === "checkin_staff"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-slate-100 text-slate-700"
                       }`}
                     >
                       {roleLabels[user.role] || user.role}
@@ -1578,7 +1685,9 @@ function UsersPanel({
                       <span className="text-sm text-slate-600">
                         {user.role === "committee"
                           ? "Managed in Committees"
-                          : "All events"}
+                          : user.role === "checkin_staff"
+                            ? "Managed in Events"
+                            : "All events"}
                       </span>
                     )}
                   </td>
@@ -1599,25 +1708,42 @@ function UsersPanel({
                         <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
                           Change role
                         </p>
-                        {["user", "committee", "admin"].map((role) => (
-                          <button
-                            key={role}
-                            type="button"
-                            disabled={isOwnAdmin || user.role === role}
-                            onClick={(event) => changeRole(event, user, role)}
-                            className="block w-full rounded-md px-2 py-1.5 text-left text-sm capitalize text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            {roleLabels[role]}
-                          </button>
-                        ))}
+                        {["user", "committee", "checkin_staff", "admin"].map(
+                          (role) => (
+                            <button
+                              key={role}
+                              type="button"
+                              disabled={isOwnAdmin || user.role === role}
+                              onClick={(event) => {
+                                if (
+                                  user.role === role ||
+                                  (currentUser?.role === "admin" &&
+                                    currentUser?._id === user._id)
+                                ) {
+                                  closeActionMenu(event);
+                                  return;
+                                }
+                                openConfirmation(event, user, "changeRole", role);
+                              }}
+                              className="block w-full rounded-md px-2 py-1.5 text-left text-sm capitalize text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              {roleLabels[role]}
+                            </button>
+                          ),
+                        )}
                         <div className="my-1 border-t border-slate-100" />
                         <button
                           type="button"
                           onClick={(event) => {
-                            closeActionMenu(event);
-                            updateUser(user, { isActive: !user.isActive });
+                            openConfirmation(
+                              event,
+                              user,
+                              user.isActive ? "disable" : "enable",
+                            );
                           }}
-                          className="block w-full rounded-md px-2 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-50"
+                          className={`block w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-slate-50 ${
+                            user.isActive ? "text-red-600" : "text-slate-700"
+                          }`}
                         >
                           {user.isActive ? "Disable" : "Enable"}
                         </button>
@@ -1625,7 +1751,7 @@ function UsersPanel({
                           <button
                             type="button"
                             onClick={(event) =>
-                              handleResetEventLock(event, user)
+                              openConfirmation(event, user, "resetEventLock")
                             }
                             className="block w-full rounded-md px-2 py-1.5 text-left text-sm text-amber-700 hover:bg-amber-50"
                           >
@@ -1635,10 +1761,9 @@ function UsersPanel({
                         <button
                           type="button"
                           disabled={isOwnAdmin}
-                          onClick={(event) => {
-                            closeActionMenu(event);
-                            deleteUser(user);
-                          }}
+                          onClick={(event) =>
+                            openConfirmation(event, user, "delete")
+                          }
                           className="block w-full rounded-md px-2 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           Delete
@@ -1671,8 +1796,113 @@ function UsersPanel({
             </tbody>
           </table>
         </div>
-      </CardContent>
-    </Card>
+        </CardContent>
+      </Card>
+
+      {confirmation && confirmationDetails && (
+        <div
+          className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/55 p-4 backdrop-blur-[2px]"
+          onMouseDown={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !confirmationLoading
+            ) {
+              closeConfirmation();
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="user-confirmation-title"
+            aria-describedby="user-confirmation-description"
+            className="w-full max-w-lg rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl sm:p-7"
+          >
+            <div
+              className={`grid size-11 place-items-center rounded-xl ${
+                confirmationDetails.danger
+                  ? "bg-red-50 text-red-600"
+                  : "bg-blue-50 text-blue-700"
+              }`}
+            >
+              {confirmation.action === "delete" ? (
+                <Trash2 className="size-5" />
+              ) : (
+                <ShieldCheck className="size-5" />
+              )}
+            </div>
+            <h2
+              id="user-confirmation-title"
+              className="mt-4 text-xl font-bold text-slate-950"
+            >
+              {confirmationDetails.title}
+            </h2>
+            <p
+              id="user-confirmation-description"
+              className="mt-2 text-sm leading-6 text-slate-600"
+            >
+              {confirmationDetails.description}
+            </p>
+
+            <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="font-semibold text-slate-900">
+                {confirmation.user.name}
+              </p>
+              <p className="mt-1 break-all text-sm text-slate-600">
+                {confirmation.user.email}
+              </p>
+              {confirmation.action === "changeRole" && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="rounded-full bg-white px-2.5 py-1 font-semibold text-slate-600 ring-1 ring-slate-200">
+                    {roleLabels[confirmation.user.role]}
+                  </span>
+                  <span aria-hidden="true" className="text-slate-400">
+                    to
+                  </span>
+                  <span className="rounded-full bg-blue-50 px-2.5 py-1 font-semibold text-blue-700">
+                    {roleLabels[confirmation.role]}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {confirmationError && (
+              <p role="alert" className="mt-4 text-sm text-red-600">
+                {confirmationError}
+              </p>
+            )}
+
+            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={confirmationLoading}
+                onClick={closeConfirmation}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={confirmationLoading}
+                onClick={handleConfirmAction}
+                className={
+                  confirmationDetails.danger
+                    ? "bg-red-600 text-white shadow-lg shadow-red-600/20 hover:bg-red-700"
+                    : "bg-blue-600 text-white shadow-lg shadow-blue-600/20 hover:bg-blue-700"
+                }
+              >
+                {confirmationLoading && (
+                  <LoaderCircle className="size-4 animate-spin" />
+                )}
+                {confirmationLoading
+                  ? "Working..."
+                  : confirmationDetails.confirmLabel}
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1746,6 +1976,7 @@ function EventsPanel(props) {
   const {
     events,
     committees,
+    checkInStaff,
     showEventForm,
     setShowEventForm,
     eventForm,
@@ -1758,7 +1989,10 @@ function EventsPanel(props) {
     deleteEvent,
     updateEventStatus,
     assignCommittee,
+    assignCheckInStaff,
   } = props;
+  const { token } = useAuth();
+  const [guestManagementEvent, setGuestManagementEvent] = useState(null);
 
   const setField = (field, value) =>
     setEventForm((current) => ({ ...current, [field]: value }));
@@ -1846,6 +2080,19 @@ function EventsPanel(props) {
                 </option>
               ))}
             </Select>
+            <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+              Visibility
+              <Select
+                aria-label="Event visibility"
+                value={eventForm.visibility || "public"}
+                onChange={(event) =>
+                  setField("visibility", event.target.value)
+                }
+              >
+                <option value="public">Public</option>
+                <option value="private">Private</option>
+              </Select>
+            </label>
             <label className="flex h-12 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3.5 text-sm font-semibold text-slate-500 shadow-sm">
               <ImagePlus className="size-4" />
               Banner image
@@ -1909,7 +2156,18 @@ function EventsPanel(props) {
                     {event.venue}, {event.district}
                   </p>
                 </div>
-                <StatusBadge status={event.status} />
+                <div className="flex shrink-0 flex-col items-end gap-2">
+                  <StatusBadge status={event.status} />
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                      event.visibility === "private"
+                        ? "bg-violet-50 text-violet-700"
+                        : "bg-sky-50 text-sky-700"
+                    }`}
+                  >
+                    {event.visibility === "private" ? "Private" : "Public"}
+                  </span>
+                </div>
               </div>
               <p className="mt-4 text-sm leading-6 text-slate-600">
                 {event.description || "No description yet."}
@@ -1930,6 +2188,16 @@ function EventsPanel(props) {
                   <Pencil className="size-3.5" />
                   Edit
                 </Button>
+                {event.visibility === "private" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setGuestManagementEvent(event)}
+                  >
+                    <UsersRound className="size-3.5" />
+                    Manage guests
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -1980,10 +2248,65 @@ function EventsPanel(props) {
                   })}
                 </div>
               </div>
+              {event.visibility === "private" && (
+                <div className="mt-5 border-t border-slate-100 pt-5">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+                    Check-In Staff
+                  </p>
+                  {checkInStaff.length === 0 ? (
+                    <p className="mt-3 text-sm text-slate-500">
+                      No Check-In Staff users are available.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {checkInStaff.map((staff) => {
+                          const assigned = event.checkInStaffIds?.some(
+                            (item) =>
+                              String(item?._id || item) ===
+                              String(staff._id),
+                          );
+                          return (
+                            <Button
+                              key={staff._id}
+                              type="button"
+                              size="sm"
+                              variant={assigned ? "secondary" : "outline"}
+                              aria-pressed={assigned}
+                              title={staff.email}
+                              onClick={() =>
+                                assignCheckInStaff(
+                                  event,
+                                  staff._id,
+                                  assigned ? "remove" : "assign",
+                                )
+                              }
+                            >
+                              {staff.name}
+                              {assigned ? " · Assigned" : ""}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-2 text-xs text-slate-500">
+                        Assigned staff are highlighted. Select a name to
+                        assign or remove access.
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
             </CardContent>
           </Card>
         ))}
       </div>
+      {guestManagementEvent && (
+        <GuestManagementDialog
+          event={guestManagementEvent}
+          token={token}
+          onClose={() => setGuestManagementEvent(null)}
+        />
+      )}
     </section>
   );
 }

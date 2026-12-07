@@ -1,32 +1,59 @@
 import mongoose from "mongoose";
 import Event from "../models/Event.js";
-import FoundReport from "../models/FoundReport.js";
-import MissingReport from "../models/MissingReport.js";
-import SOSRequest from "../models/SOSRequest.js";
 import User from "../models/User.js";
 import generateToken from "../utils/generateToken.js";
+import {
+  EVENT_SWITCH_COOLDOWN_MS,
+  evaluateSlotReplacement,
+  getSelectionState,
+  idString,
+  migrateLegacySelection,
+  syncActiveEvent,
+} from "../utils/eventSlotSelection.js";
 import {
   deleteCloudinaryPhoto,
   uploadedPhoto,
 } from "../utils/recordHelpers.js";
 
-const EVENT_SWITCH_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-const EVENT_SWITCH_CORRECTION_WINDOW_MS = 5 * 60 * 1000;
+const serializeUser = (user) => {
+  const state = getSelectionState(user);
+  const activeSelectedAt =
+    state.activePrefix === "private"
+      ? state.privateSelectedAt
+      : state.publicSelectedAt;
+  const activeNextSwitchAt =
+    state.activePrefix === "private"
+      ? state.privateNextSwitchAt
+      : state.publicNextSwitchAt;
+  const activeCorrectionUsed =
+    state.activePrefix === "private"
+      ? state.privateCorrectionUsed
+      : state.publicCorrectionUsed;
 
-const serializeUser = (user) => ({
-  id: user._id.toString(),
-  name: user.name,
-  email: user.email,
-  role: user.role,
-  userCode: user.userCode,
-  profileImage: user.profileImage || null,
-  eventId: user.eventId ? user.eventId.toString() : null,
-  eventSelectedAt: user.eventSelectedAt || null,
-  nextEventSwitchAt: user.nextEventSwitchAt || null,
-  eventSwitchCorrectionUsed: user.eventSwitchCorrectionUsed || false,
-  isActive: user.isActive,
-  createdAt: user.createdAt,
-});
+  return {
+    id: user._id.toString(),
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    userCode: user.userCode,
+    profileImage: user.profileImage || null,
+    eventId: idString(state.activeEventId),
+    publicEventId: idString(state.publicEventId),
+    privateEventId: idString(state.privateEventId),
+    activeEventId: idString(state.activeEventId),
+    publicSelectedAt: state.publicSelectedAt,
+    publicNextSwitchAt: state.publicNextSwitchAt,
+    publicCorrectionUsed: state.publicCorrectionUsed,
+    privateSelectedAt: state.privateSelectedAt,
+    privateNextSwitchAt: state.privateNextSwitchAt,
+    privateCorrectionUsed: state.privateCorrectionUsed,
+    eventSelectedAt: activeSelectedAt,
+    nextEventSwitchAt: activeNextSwitchAt,
+    eventSwitchCorrectionUsed: activeCorrectionUsed,
+    isActive: user.isActive,
+    createdAt: user.createdAt,
+  };
+};
 
 const registerUser = async (req, res) => {
   const { name, email, password } = req.body;
@@ -140,8 +167,30 @@ const selectEvent = async (req, res) => {
   }
 
   const isUser = req.user.role === "user";
-  const isSameEvent = req.user.eventId?.toString() === event._id.toString();
-  if (isUser && isSameEvent) {
+  const state = getSelectionState(req.user);
+  migrateLegacySelection(req.user, state);
+
+  const eventKey = event._id.toString();
+  const targetPrefix = event.visibility === "private" ? "private" : "public";
+  const slotField = `${targetPrefix}EventId`;
+  const selectedAtField = `${targetPrefix}SelectedAt`;
+  const nextSwitchAtField = `${targetPrefix}NextSwitchAt`;
+  const correctionUsedField = `${targetPrefix}CorrectionUsed`;
+  const currentSlotEventId = req.user[slotField];
+
+  if (
+    targetPrefix === "private" &&
+    idString(currentSlotEventId) !== eventKey
+  ) {
+    res.status(403);
+    throw new Error(
+      "Private event registration is required before selecting this event",
+    );
+  }
+
+  if (idString(currentSlotEventId) === eventKey) {
+    syncActiveEvent(req.user, currentSlotEventId, targetPrefix);
+    await req.user.save();
     res.status(200).json({
       event,
       user: serializeUser(req.user),
@@ -150,62 +199,30 @@ const selectEvent = async (req, res) => {
   }
 
   const now = new Date();
-  let correctionUsed = false;
-  if (isUser && req.user.eventId) {
-    const nextSwitchAt = req.user.nextEventSwitchAt
-      ? new Date(req.user.nextEventSwitchAt)
-      : null;
-
-    if (nextSwitchAt && now < nextSwitchAt) {
-      const selectedAt = req.user.eventSelectedAt
-        ? new Date(req.user.eventSelectedAt)
-        : null;
-      const correctionWindowOpen =
-        selectedAt &&
-        now >= selectedAt &&
-        now - selectedAt <= EVENT_SWITCH_CORRECTION_WINDOW_MS &&
-        !req.user.eventSwitchCorrectionUsed;
-
-      if (correctionWindowOpen) {
-        const activityQuery = {
-          userId: req.user._id,
-          eventId: req.user.eventId,
-          createdAt: { $gt: selectedAt },
-        };
-        const [missingReport, foundReport, sosRequest] = await Promise.all([
-          MissingReport.exists(activityQuery),
-          FoundReport.exists(activityQuery),
-          SOSRequest.exists(activityQuery),
-        ]);
-        correctionUsed = Boolean(missingReport || foundReport || sosRequest);
-      } else {
-        correctionUsed = true;
-      }
-
-      if (correctionUsed) {
-        const remainingSeconds = Math.max(
-          0,
-          Math.ceil((nextSwitchAt.getTime() - now.getTime()) / 1000),
-        );
-        return res.status(403).json({
-          message: "You cannot switch events yet.",
-          nextEventSwitchAt: nextSwitchAt,
-          remainingSeconds,
-        });
-      }
-
-      correctionUsed = true;
-    }
+  const switchDecision = await evaluateSlotReplacement(
+    req.user,
+    targetPrefix,
+    event._id,
+    now,
+  );
+  if (!switchDecision.allowed) {
+    return res.status(403).json({
+      message: "You cannot switch events yet.",
+      nextEventSwitchAt: switchDecision.nextSwitchAt,
+      slot: targetPrefix,
+      remainingSeconds: switchDecision.remainingSeconds,
+    });
   }
 
-  req.user.eventId = event._id;
+  req.user[slotField] = event._id;
   if (isUser) {
-    req.user.eventSelectedAt = now;
-    req.user.nextEventSwitchAt = new Date(
+    req.user[selectedAtField] = now;
+    req.user[nextSwitchAtField] = new Date(
       now.getTime() + EVENT_SWITCH_COOLDOWN_MS,
     );
-    req.user.eventSwitchCorrectionUsed = correctionUsed;
+    req.user[correctionUsedField] = switchDecision.correctionUsed;
   }
+  syncActiveEvent(req.user, event._id, targetPrefix);
   await req.user.save();
 
   res.status(200).json({

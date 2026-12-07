@@ -62,6 +62,11 @@ const eventSchema = new mongoose.Schema({
     enum: ["upcoming", "active", "completed", "cancelled"],
     default: "upcoming",
   },
+  visibility: {
+    type: String,
+    enum: ["public", "private"],
+    default: "public",
+  },
   banner: {
     url: { type: String, default: "" },
     publicId: { type: String, default: "" },
@@ -78,6 +83,15 @@ const eventSchema = new mongoose.Schema({
       ref: "User",
     },
   ],
+  checkInStaffIds: {
+    type: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
+    default: [],
+  },
   boundaryPoints: {
     type: [boundaryPointSchema],
     default: [],

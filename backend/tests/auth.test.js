@@ -44,6 +44,7 @@ const originalMethods = {
   eventUpdate: Event.findByIdAndUpdate,
   userCreate: User.create,
   userFindById: User.findById,
+  userFindByIdAndUpdate: User.findByIdAndUpdate,
   userFindOne: User.findOne,
   userUpdateMany: User.updateMany,
   missingReportExists: MissingReport.exists,
@@ -59,6 +60,23 @@ const makeQuery = (value) => ({
 User.findOne = ({ email }) => makeQuery(users.get(email) || null);
 User.findById = async (id) =>
   [...users.values()].find((user) => user._id.toString() === id) || null;
+User.findByIdAndUpdate = (id, update) => {
+  const updatedUser = [...users.values()].find(
+    (candidate) => candidate._id.toString() === id.toString(),
+  );
+  if (updatedUser) Object.assign(updatedUser, update.$set || update);
+  return {
+    select() {
+      return this;
+    },
+    populate() {
+      return this;
+    },
+    then(resolve, reject) {
+      return Promise.resolve(updatedUser).then(resolve, reject);
+    },
+  };
+};
 User.create = async ({ name, email, password, role }) => {
   const user = new User({
     _id: new mongoose.Types.ObjectId(),
@@ -71,10 +89,60 @@ User.create = async ({ name, email, password, role }) => {
   users.set(email, user);
   return user;
 };
-User.updateMany = async ({ eventId }, update) => {
+User.updateMany = async (filter, update) => {
+  const eventIds = (filter.$or || [{ eventId: filter.eventId }])
+    .map((condition) => Object.values(condition)[0])
+    .filter(Boolean);
   for (const user of users.values()) {
-    if (user.eventId?.toString() === eventId.toString()) {
-      user.eventId = update.$set.eventId;
+    if (
+      !eventIds.some((eventId) =>
+        [
+          user.eventId,
+          user.activeEventId,
+          user.publicEventId,
+          user.privateEventId,
+        ].some((selectedId) => selectedId?.toString() === eventId.toString()),
+      )
+    ) {
+      continue;
+    }
+
+    const activeId = user.activeEventId || user.eventId;
+    const activeDeleted = eventIds.some(
+      (eventId) => activeId?.toString() === eventId.toString(),
+    );
+    if (
+      user.publicEventId &&
+      eventIds.some((eventId) => user.publicEventId.toString() === eventId.toString())
+    ) {
+      user.publicEventId = null;
+      user.publicSelectedAt = null;
+      user.publicNextSwitchAt = null;
+      user.publicCorrectionUsed = false;
+    }
+    if (
+      user.privateEventId &&
+      eventIds.some((eventId) => user.privateEventId.toString() === eventId.toString())
+    ) {
+      user.privateEventId = null;
+      user.privateSelectedAt = null;
+      user.privateNextSwitchAt = null;
+      user.privateCorrectionUsed = false;
+    }
+    if (activeDeleted) {
+      user.activeEventId = user.publicEventId || user.privateEventId || null;
+      user.eventId = user.activeEventId;
+      const prefix =
+        user.activeEventId === user.privateEventId ? "private" : "public";
+      user.eventSelectedAt = user.activeEventId
+        ? user[`${prefix}SelectedAt`]
+        : null;
+      user.nextEventSwitchAt = user.activeEventId
+        ? user[`${prefix}NextSwitchAt`]
+        : null;
+      user.eventSwitchCorrectionUsed = user.activeEventId
+        ? user[`${prefix}CorrectionUsed`]
+        : false;
     }
   }
 };
@@ -87,6 +155,7 @@ Event.create = async (details) => {
     _id: new mongoose.Types.ObjectId(),
     ...details,
   });
+  event.save = async () => event;
   events.set(event._id.toString(), event);
   return event;
 };
@@ -131,6 +200,7 @@ after(async () => {
   Event.findByIdAndUpdate = originalMethods.eventUpdate;
   User.create = originalMethods.userCreate;
   User.findById = originalMethods.userFindById;
+  User.findByIdAndUpdate = originalMethods.userFindByIdAndUpdate;
   User.findOne = originalMethods.userFindOne;
   User.updateMany = originalMethods.userUpdateMany;
   MissingReport.exists = originalMethods.missingReportExists;
@@ -389,6 +459,7 @@ test("event CRUD is authenticated and restricted to administrators", async () =>
   });
   assert.equal(created.response.status, 201);
   assert.equal(created.body.event.name, "Community Fair");
+  assert.equal(created.body.event.visibility, "public");
 
   const eventId = created.body.event._id;
   const listed = await request("/api/events", {
@@ -405,6 +476,83 @@ test("event CRUD is authenticated and restricted to administrators", async () =>
   assert.equal(updated.response.status, 200);
   assert.equal(updated.body.event.status, "active");
   assert.equal(updated.body.event.capacity, 5500);
+
+  const visibilityUpdated = await request(`/api/events/${eventId}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ visibility: "private" }),
+  });
+  assert.equal(visibilityUpdated.response.status, 200);
+  assert.equal(visibilityUpdated.body.event.visibility, "private");
+
+  const invalidVisibility = await request(`/api/events/${eventId}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ visibility: "unlisted" }),
+  });
+  assert.equal(invalidVisibility.response.status, 400);
+
+  const visibilityRestored = await request(`/api/events/${eventId}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ visibility: "public" }),
+  });
+  assert.equal(visibilityRestored.response.status, 200);
+
+  const adminCreated = await request("/api/admin/events", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      name: "Private Admin Event",
+      province: "Bagmati",
+      district: "Kathmandu",
+      venue: "Private Hall",
+      startDate: "2026-08-11T04:00:00.000Z",
+      capacity: 250,
+      visibility: "private",
+    }),
+  });
+  assert.equal(adminCreated.response.status, 201);
+  assert.equal(adminCreated.body.event.visibility, "private");
+
+  const adminUpdated = await request(
+    `/api/admin/events/${adminCreated.body.event._id}`,
+    {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ visibility: "public" }),
+    },
+  );
+  assert.equal(adminUpdated.response.status, 200);
+  assert.equal(adminUpdated.body.event.visibility, "public");
+});
+
+test("legacy events without visibility are public in the event model and API", async () => {
+  const legacyEvent = Event.hydrate({
+    _id: new mongoose.Types.ObjectId(),
+    name: "Legacy Visibility Event",
+    province: "Bagmati",
+    district: "Kathmandu",
+    venue: "Old Hall",
+    startDate: new Date("2026-08-10T04:00:00.000Z"),
+    capacity: 100,
+    status: "active",
+  });
+  events.set(legacyEvent._id.toString(), legacyEvent);
+  assert.equal(legacyEvent.visibility, "public");
+
+  const user = users.get("test@example.com");
+  const token = jwt.sign(
+    { id: user._id.toString(), role: user.role },
+    process.env.JWT_SECRET,
+  );
+  const selected = await request("/api/auth/select-event", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ eventId: legacyEvent._id.toString() }),
+  });
+  assert.equal(selected.response.status, 200);
+  assert.equal(selected.body.event.visibility, "public");
 });
 
 test("event selection persists on the user and deletion clears the relation", async () => {
@@ -422,6 +570,8 @@ test("event selection persists on the user and deletion clears the relation", as
   });
   assert.equal(selected.response.status, 200);
   assert.equal(selected.body.user.eventId, event._id.toString());
+  assert.equal(selected.body.user.publicEventId, event._id.toString());
+  assert.equal(selected.body.user.activeEventId, event._id.toString());
   assert.equal(user.eventId.toString(), event._id.toString());
 
   const admin = users.get("admin@example.com");
@@ -437,12 +587,100 @@ test("event selection persists on the user and deletion clears the relation", as
   assert.equal(user.eventId, null);
 });
 
+test("switching between held public and private slots is free", async () => {
+  const user = users.get("test@example.com");
+  const publicEvent = await Event.create({
+    name: "Held Public Event",
+    status: "active",
+  });
+  const privateEvent = await Event.create({
+    name: "Held Private Event",
+    status: "active",
+    visibility: "private",
+  });
+  const publicSelectedAt = new Date(Date.now() - 60 * 60 * 1000);
+  const publicNextSwitchAt = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  const privateSelectedAt = new Date(Date.now() - 30 * 60 * 1000);
+  const privateNextSwitchAt = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+  Object.assign(user, {
+    publicEventId: publicEvent._id,
+    privateEventId: privateEvent._id,
+    activeEventId: publicEvent._id,
+    eventId: publicEvent._id,
+    publicSelectedAt,
+    publicNextSwitchAt,
+    publicCorrectionUsed: false,
+    privateSelectedAt,
+    privateNextSwitchAt,
+    privateCorrectionUsed: true,
+  });
+  const token = jwt.sign(
+    { id: user._id.toString(), role: user.role },
+    process.env.JWT_SECRET,
+  );
+
+  const privateSwitch = await request("/api/auth/select-event", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ eventId: privateEvent._id.toString() }),
+  });
+  assert.equal(privateSwitch.response.status, 200);
+  assert.equal(privateSwitch.body.user.eventId, privateEvent._id.toString());
+  assert.equal(privateSwitch.body.user.eventSelectedAt, privateSelectedAt.toISOString());
+  assert.equal(privateSwitch.body.user.nextEventSwitchAt, privateNextSwitchAt.toISOString());
+  assert.equal(privateSwitch.body.user.privateCorrectionUsed, true);
+
+  const publicSwitch = await request("/api/auth/select-event", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ eventId: publicEvent._id.toString() }),
+  });
+  assert.equal(publicSwitch.response.status, 200);
+  assert.equal(publicSwitch.body.user.eventId, publicEvent._id.toString());
+  assert.equal(publicSwitch.body.user.eventSelectedAt, publicSelectedAt.toISOString());
+  assert.equal(publicSwitch.body.user.nextEventSwitchAt, publicNextSwitchAt.toISOString());
+});
+
+test("private event selection without an existing private slot is blocked", async () => {
+  const user = users.get("test@example.com");
+  user.publicEventId = null;
+  user.privateEventId = null;
+  user.activeEventId = null;
+  user.eventId = null;
+  const event = await Event.create({
+    name: "Registration Required Event",
+    status: "active",
+    visibility: "private",
+  });
+  const token = jwt.sign(
+    { id: user._id.toString(), role: user.role },
+    process.env.JWT_SECRET,
+  );
+
+  const response = await request("/api/auth/select-event", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ eventId: event._id.toString() }),
+  });
+  assert.equal(response.response.status, 403);
+  assert.match(response.body.message, /private event registration is required/i);
+});
+
 test("user event selection starts cooldown, permits one correction, and blocks further switches", async () => {
   const user = users.get("test@example.com");
   user.eventId = null;
+  user.publicEventId = null;
+  user.privateEventId = null;
+  user.activeEventId = null;
   user.eventSelectedAt = null;
   user.nextEventSwitchAt = null;
   user.eventSwitchCorrectionUsed = false;
+  user.publicSelectedAt = null;
+  user.publicNextSwitchAt = null;
+  user.publicCorrectionUsed = false;
+  user.privateSelectedAt = null;
+  user.privateNextSwitchAt = null;
+  user.privateCorrectionUsed = false;
   const userToken = jwt.sign(
     { id: user._id.toString(), role: user.role },
     process.env.JWT_SECRET,
@@ -460,6 +698,16 @@ test("user event selection starts cooldown, permits one correction, and blocks f
   });
   assert.equal(firstSelection.response.status, 200);
   assert.equal(firstSelection.body.user.eventId, firstEvent._id.toString());
+  assert.equal(firstSelection.body.user.publicEventId, firstEvent._id.toString());
+  assert.equal(firstSelection.body.user.activeEventId, firstEvent._id.toString());
+  assert.equal(
+    firstSelection.body.user.publicSelectedAt,
+    firstSelection.body.user.eventSelectedAt,
+  );
+  assert.equal(
+    firstSelection.body.user.publicNextSwitchAt,
+    firstSelection.body.user.nextEventSwitchAt,
+  );
   assert.equal(firstSelection.body.user.eventSwitchCorrectionUsed, false);
   const initialSelectedAt = new Date(
     firstSelection.body.user.eventSelectedAt,
@@ -500,6 +748,7 @@ test("user event selection starts cooldown, permits one correction, and blocks f
     body: JSON.stringify({ eventId: blockedEvent._id.toString() }),
   });
   assert.equal(blocked.response.status, 403);
+  assert.equal(blocked.body.slot, "public");
   assert.equal(
     blocked.body.nextEventSwitchAt,
     correction.body.user.nextEventSwitchAt,
@@ -565,6 +814,38 @@ test("users with a legacy event selection can switch once and start cooldown tim
   assert.equal(selected.body.user.eventSwitchCorrectionUsed, false);
 });
 
+test("event correction is unavailable after the five-minute window", async () => {
+  const user = users.get("test@example.com");
+  const selectedEvent = await Event.create({
+    name: "Expired Correction Slot",
+    status: "active",
+  });
+  const replacementEvent = await Event.create({
+    name: "Expired Correction Replacement",
+    status: "active",
+  });
+  user.publicEventId = selectedEvent._id;
+  user.privateEventId = null;
+  user.activeEventId = selectedEvent._id;
+  user.eventId = selectedEvent._id;
+  user.publicSelectedAt = new Date(Date.now() - 6 * 60 * 1000);
+  user.publicNextSwitchAt = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  user.publicCorrectionUsed = false;
+  const token = jwt.sign(
+    { id: user._id.toString(), role: user.role },
+    process.env.JWT_SECRET,
+  );
+
+  const response = await request("/api/auth/select-event", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ eventId: replacementEvent._id.toString() }),
+  });
+  assert.equal(response.response.status, 403);
+  assert.ok(response.body.remainingSeconds > 0);
+  assert.equal(user.publicEventId.toString(), selectedEvent._id.toString());
+});
+
 test("reports and SOS submissions prevent the event correction", async () => {
   const user = users.get("test@example.com");
   const currentEvent = await Event.create({
@@ -577,6 +858,9 @@ test("reports and SOS submissions prevent the event correction", async () => {
     ),
   );
   user.eventId = currentEvent._id;
+  user.publicEventId = currentEvent._id;
+  user.privateEventId = null;
+  user.activeEventId = currentEvent._id;
   const userToken = jwt.sign(
     { id: user._id.toString(), role: user.role },
     process.env.JWT_SECRET,
@@ -592,6 +876,9 @@ test("reports and SOS submissions prevent the event correction", async () => {
     user.eventSelectedAt = new Date(Date.now() - 1000);
     user.nextEventSwitchAt = new Date(Date.now() + 6 * 60 * 60 * 1000);
     user.eventSwitchCorrectionUsed = false;
+    user.publicSelectedAt = user.eventSelectedAt;
+    user.publicNextSwitchAt = user.nextEventSwitchAt;
+    user.publicCorrectionUsed = false;
     const [activityType, activityLabel] = activityTypes[index];
     activityRecords[activityType].push({
       userId: user._id,
@@ -624,9 +911,15 @@ test("admin can reset a user's event lock without clearing the selected event", 
     status: "active",
   });
   user.eventId = selectedEvent._id;
+  user.publicEventId = selectedEvent._id;
+  user.privateEventId = null;
+  user.activeEventId = selectedEvent._id;
   user.eventSelectedAt = new Date(Date.now() - 60 * 60 * 1000);
   user.nextEventSwitchAt = new Date(Date.now() + 5 * 60 * 60 * 1000);
   user.eventSwitchCorrectionUsed = true;
+  user.publicSelectedAt = user.eventSelectedAt;
+  user.publicNextSwitchAt = user.nextEventSwitchAt;
+  user.publicCorrectionUsed = true;
 
   const adminToken = jwt.sign(
     { id: admin._id.toString(), role: admin.role },
@@ -705,4 +998,54 @@ test("admin can reset a user's event lock without clearing the selected event", 
     User.find = originalFind;
     User.findByIdAndUpdate = originalFindByIdAndUpdate;
   }
+});
+
+test("admin reset clears only the named slot and switches active event if needed", async () => {
+  const user = users.get("test@example.com");
+  const admin = users.get("admin@example.com");
+  const publicEvent = await Event.create({
+    name: "Reset Public Event",
+    status: "active",
+  });
+  const privateEvent = await Event.create({
+    name: "Reset Private Event",
+    status: "active",
+    visibility: "private",
+  });
+  Object.assign(user, {
+    publicEventId: publicEvent._id,
+    privateEventId: privateEvent._id,
+    activeEventId: publicEvent._id,
+    eventId: publicEvent._id,
+    publicSelectedAt: new Date(Date.now() - 60 * 60 * 1000),
+    publicNextSwitchAt: new Date(Date.now() + 5 * 60 * 60 * 1000),
+    publicCorrectionUsed: true,
+    privateSelectedAt: new Date(Date.now() - 30 * 60 * 1000),
+    privateNextSwitchAt: new Date(Date.now() + 5.5 * 60 * 60 * 1000),
+    privateCorrectionUsed: false,
+  });
+  const adminToken = jwt.sign(
+    { id: admin._id.toString(), role: admin.role },
+    process.env.JWT_SECRET,
+  );
+  const reset = await request(
+    `/api/admin/users/${user._id}/reset-event-lock`,
+    {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ slot: "public" }),
+    },
+  );
+
+  assert.equal(reset.response.status, 200);
+  assert.equal(reset.body.user.publicEventId, null);
+  assert.equal(reset.body.user.privateEventId, privateEvent._id.toString());
+  assert.equal(reset.body.user.activeEventId, privateEvent._id.toString());
+  assert.equal(reset.body.user.eventId, privateEvent._id.toString());
+  assert.equal(reset.body.user.publicSelectedAt, null);
+  assert.equal(reset.body.user.publicNextSwitchAt, null);
+  assert.equal(reset.body.user.publicCorrectionUsed, false);
+  assert.ok(reset.body.user.privateSelectedAt);
+  assert.ok(reset.body.user.privateNextSwitchAt);
+  assert.equal(reset.body.user.privateCorrectionUsed, false);
 });

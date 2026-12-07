@@ -17,6 +17,7 @@ import adminRoutes from "./routes/adminRoutes.js";
 import reunificationRoutes from "./routes/reunificationRoutes.js";
 import eventLocationRoutes from "./routes/eventLocationRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
+import checkInRoutes from "./routes/checkInRoutes.js";
 import { errorHandler, notFound } from "./middleware/errorMiddleware.js";
 import { validateEnvironment } from "./utils/env.js";
 
@@ -57,6 +58,7 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/reunification", reunificationRoutes);
 app.use("/api/map", eventLocationRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/checkin", checkInRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

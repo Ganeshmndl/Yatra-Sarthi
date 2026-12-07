@@ -7,11 +7,12 @@ import {
   updateMissingReport,
 } from "../controllers/missingReportController.js";
 import { protect } from "../middleware/authMiddleware.js";
+import { authorizeRoles } from "../middleware/roleMiddleware.js";
 import { imageUpload } from "../middleware/uploadMiddleware.js";
 import { validateRecordId } from "../utils/recordHelpers.js";
 
 const router = Router();
-router.use(protect);
+router.use(protect, authorizeRoles("user", "committee", "admin"));
 router.route("/").get(getMissingReports).post(imageUpload.single("photo"), createMissingReport);
 router
   .route("/:id")

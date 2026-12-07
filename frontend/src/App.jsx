@@ -20,6 +20,7 @@ import ReunificationPage from "./pages/ReunificationPage";
 import UserMapPage from "./pages/UserMapPage";
 import CommitteeMapPage from "./pages/CommitteeMapPage";
 import ProfilePage from "./pages/ProfilePage";
+import CheckInPage from "./pages/CheckInPage";
 
 function App() {
   return (
@@ -41,6 +42,14 @@ function App() {
         element={
           <ProtectedRoute>
             <ProfilePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/checkin"
+        element={
+          <ProtectedRoute allowedRoles={["checkin_staff"]}>
+            <CheckInPage />
           </ProtectedRoute>
         }
       />

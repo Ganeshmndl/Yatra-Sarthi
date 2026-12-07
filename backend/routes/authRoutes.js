@@ -7,6 +7,7 @@ import {
   updateProfile,
 } from "../controllers/authController.js";
 import { protect } from "../middleware/authMiddleware.js";
+import { authorizeRoles } from "../middleware/roleMiddleware.js";
 import { imageUpload } from "../middleware/uploadMiddleware.js";
 import {
   validateLogin,
@@ -24,6 +25,11 @@ router.patch(
   imageUpload.single("profileImage"),
   updateProfile,
 );
-router.put("/select-event", protect, selectEvent);
+router.put(
+  "/select-event",
+  protect,
+  authorizeRoles("user", "committee", "admin"),
+  selectEvent,
+);
 
 export default router;

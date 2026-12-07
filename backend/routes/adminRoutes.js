@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   assignCommittee,
+  assignCheckInStaff,
   createEvent,
   deleteEvent,
   deleteUser,
@@ -13,6 +14,12 @@ import {
   updateUser,
 } from "../controllers/adminController.js";
 import {
+  addGuest,
+  deleteGuest,
+  getGuests,
+  uploadGuestList,
+} from "../controllers/guestInviteController.js";
+import {
   getMapLocations,
   createEventLocation,
   updateEventLocation,
@@ -20,7 +27,10 @@ import {
 } from "../controllers/eventLocationController.js";
 import { protect } from "../middleware/authMiddleware.js";
 import { requireAdmin } from "../middleware/roleMiddleware.js";
-import { imageUpload } from "../middleware/uploadMiddleware.js";
+import {
+  guestListCsvUpload,
+  imageUpload,
+} from "../middleware/uploadMiddleware.js";
 import { validateEventId } from "../middleware/eventValidationMiddleware.js";
 
 const router = Router();
@@ -33,6 +43,14 @@ router.patch("/users/:id", updateUser);
 router.delete("/users/:id", deleteUser);
 router.get("/committees", getCommittees);
 router.get("/events", getEvents);
+router.post(
+  "/events/:eventId/guest-list/upload",
+  guestListCsvUpload,
+  uploadGuestList,
+);
+router.post("/events/:eventId/guests", addGuest);
+router.get("/events/:eventId/guests", getGuests);
+router.delete("/events/:eventId/guests/:guestId", deleteGuest);
 router.post("/events", imageUpload.single("banner"), createEvent);
 router.patch(
   "/events/:id",
@@ -42,6 +60,11 @@ router.patch(
 );
 router.delete("/events/:id", validateEventId, deleteEvent);
 router.patch("/events/:id/assign-committee", validateEventId, assignCommittee);
+router.patch(
+  "/events/:id/assign-checkin-staff",
+  validateEventId,
+  assignCheckInStaff,
+);
 router.get("/map-locations", getMapLocations);
 router.post("/map-locations", createEventLocation);
 router.patch("/map-locations/:id", updateEventLocation);

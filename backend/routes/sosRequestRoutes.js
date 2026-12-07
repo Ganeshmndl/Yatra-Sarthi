@@ -7,10 +7,11 @@ import {
   updateSOSRequest,
 } from "../controllers/sosRequestController.js";
 import { protect } from "../middleware/authMiddleware.js";
+import { authorizeRoles } from "../middleware/roleMiddleware.js";
 import { validateRecordId } from "../utils/recordHelpers.js";
 
 const router = Router();
-router.use(protect);
+router.use(protect, authorizeRoles("user", "committee", "admin"));
 router.route("/").get(getSOSRequests).post(createSOSRequest);
 router
   .route("/:id")

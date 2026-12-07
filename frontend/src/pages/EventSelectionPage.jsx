@@ -6,10 +6,12 @@ import {
   LoaderCircle,
   LogOut,
   MapPin,
+  QrCode,
   Search,
   UsersRound,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
+import QRCode from "qrcode";
 import FormAlert from "@/components/FormAlert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +27,19 @@ const statusStyles = {
 };
 
 function EventSelectionPage() {
-  const { logout, selectEvent, selectedEvent, token, user } = useAuth();
+  const {
+    closePrivatePass,
+    loadUser,
+    logout,
+    privatePass,
+    privatePassIdentifier,
+    privatePassOpen,
+    savePrivatePass,
+    selectEvent,
+    selectedEvent,
+    token,
+    user,
+  } = useAuth();
   const navigate = useNavigate();
   const [events, setEvents] = useState([]);
   const [query, setQuery] = useState("");
@@ -33,6 +47,12 @@ function EventSelectionPage() {
   const [selectingId, setSelectingId] = useState("");
   const [error, setError] = useState("");
   const [pendingEvent, setPendingEvent] = useState(null);
+  const [privateEvent, setPrivateEvent] = useState(null);
+  const [privateIdentifier, setPrivateIdentifier] = useState("");
+  const [privateSubmitting, setPrivateSubmitting] = useState(false);
+  const [privateError, setPrivateError] = useState("");
+  const [qrImage, setQrImage] = useState("");
+  const [qrError, setQrError] = useState("");
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -57,6 +77,35 @@ function EventSelectionPage() {
     loadEvents();
   }, [token]);
 
+  useEffect(() => {
+    let active = true;
+    if (!privatePass?.qrPayload) {
+      setQrImage("");
+      setQrError("");
+      return () => {
+        active = false;
+      };
+    }
+
+    setQrImage("");
+    setQrError("");
+    QRCode.toDataURL(privatePass.qrPayload, {
+      errorCorrectionLevel: "M",
+      margin: 2,
+      width: 256,
+    })
+      .then((dataUrl) => {
+        if (active) setQrImage(dataUrl);
+      })
+      .catch((qrGenerationError) => {
+        if (active) setQrError(qrGenerationError.message);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [privatePass?.qrPayload]);
+
   const filteredEvents = useMemo(() => {
     const searchTerm = query.trim().toLowerCase();
     if (!searchTerm) return events;
@@ -68,31 +117,130 @@ function EventSelectionPage() {
     );
   }, [events, query]);
 
-  const nextEventSwitchAt = Date.parse(user?.nextEventSwitchAt || "");
-  const eventSelectedAt = Date.parse(user?.eventSelectedAt || "");
-  const switchLocked =
+  const publicEventId =
+    user?.publicEventId || (!user?.privateEventId ? user?.eventId : null);
+  const privateEventId = user?.privateEventId;
+  const publicNextSwitchAt = Date.parse(
+    user?.publicNextSwitchAt ||
+      (!privateEventId ? user?.nextEventSwitchAt : "") ||
+      "",
+  );
+  const publicSelectedAt = Date.parse(
+    user?.publicSelectedAt ||
+      (!privateEventId ? user?.eventSelectedAt : "") ||
+      "",
+  );
+  const publicSwitchLocked =
     user?.role === "user" &&
-    selectedEvent &&
-    Number.isFinite(nextEventSwitchAt) &&
-    now < nextEventSwitchAt;
+    publicEventId &&
+    Number.isFinite(publicNextSwitchAt) &&
+    now < publicNextSwitchAt;
   const correctionWindowOpen =
-    switchLocked &&
-    !user.eventSwitchCorrectionUsed &&
-    Number.isFinite(eventSelectedAt) &&
-    now >= eventSelectedAt &&
-    now - eventSelectedAt <= 5 * 60 * 1000;
+    publicSwitchLocked &&
+    !(user?.publicCorrectionUsed ?? user?.eventSwitchCorrectionUsed) &&
+    Number.isFinite(publicSelectedAt) &&
+    now >= publicSelectedAt &&
+    now - publicSelectedAt <= 5 * 60 * 1000;
+
+  const openPrivateEvent = (event) => {
+    setPrivateEvent(event);
+    const savedPassForEvent =
+      privatePass?.event?._id === event._id ||
+      privatePass?.event?.id === event._id;
+    setPrivateIdentifier(
+      savedPassForEvent
+        ? privatePassIdentifier || user?.email || ""
+        : user?.email || "",
+    );
+    setPrivateError("");
+  };
 
   const handleSelect = (event) => {
-    if (
-      user.role === "user" &&
-      event._id !== selectedEvent?._id
-    ) {
+    const isHeldPublic = event._id === publicEventId;
+    const isHeldPrivate = event._id === privateEventId;
+    if (user.role === "user" && event.visibility === "private") {
+      if (isHeldPrivate && event._id !== selectedEvent?._id) {
+        submitSelection(event._id);
+        return;
+      }
+      if (isHeldPrivate && event._id === selectedEvent?._id) {
+        navigate(getDashboardPath(user.role), { replace: true });
+        return;
+      }
+      openPrivateEvent(event);
+      return;
+    }
+
+    if (user.role === "user" && (isHeldPublic || isHeldPrivate)) {
+      submitSelection(event._id);
+      return;
+    }
+
+    if (user.role === "user" && event._id !== selectedEvent?._id) {
       setPendingEvent(event);
       setError("");
       return;
     }
 
     submitSelection(event._id);
+  };
+
+  const submitPrivateRegistration = async (submitEvent) => {
+    submitEvent.preventDefault();
+    if (!privateEvent) return;
+
+    setPrivateError("");
+    setPrivateSubmitting(true);
+    try {
+      const data = await apiRequest(
+        `/events/${privateEvent._id}/private-register`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ identifier: privateIdentifier.trim() }),
+        },
+      );
+      savePrivatePass({
+        ...data,
+        event: { ...data.event, _id: privateEvent._id },
+        user: { name: user.name, userCode: user.userCode },
+        userId: user.id,
+      }, privateIdentifier.trim());
+      setPrivateEvent(null);
+      await loadUser({ showLoading: false });
+    } catch (requestError) {
+      const message = (requestError.data?.message || requestError.message)
+        .toLowerCase();
+      if (message.includes("multiple invitations match")) {
+        setPrivateError(
+          "More than one invitation matches this phone number. Use the invited email instead.",
+        );
+      } else if (message.includes("already been used")) {
+        setPrivateError(
+          "This invitation has already been used by another account.",
+        );
+      } else if (
+        message.includes("invitation") ||
+        message.includes("guest invitation") ||
+        message.includes("identifier")
+      ) {
+        setPrivateError(
+          "This email or phone number is not on the guest list. Check the invited details and try again.",
+        );
+      } else if (
+        requestError.status === 403 &&
+        requestError.data?.slot === "private" &&
+        Number.isFinite(requestError.data?.remainingSeconds)
+      ) {
+        setPrivateError(
+          `Your private event slot is locked. Try again in ${formatDuration(requestError.data.remainingSeconds)}.`,
+        );
+      } else {
+        setPrivateError(requestError.data?.message || requestError.message);
+      }
+    } finally {
+      setPrivateSubmitting(false);
+    }
   };
 
   const submitSelection = async (eventId) => {
@@ -196,9 +344,13 @@ function EventSelectionPage() {
             {filteredEvents.map((event) => {
               const unavailable = ["completed", "cancelled"].includes(event.status);
               const isSelected = selectedEvent?._id === event._id;
+              const isHeldPrivate = event._id === privateEventId;
+              const isHeldPublic = event._id === publicEventId;
+              const isHeld = isHeldPrivate || isHeldPublic;
               const switchDisabled =
-                switchLocked &&
+                publicSwitchLocked &&
                 !isSelected &&
+                !isHeld &&
                 !correctionWindowOpen;
 
               return (
@@ -211,6 +363,15 @@ function EventSelectionPage() {
                       className={`rounded-full px-2.5 py-1 text-[11px] font-bold capitalize ring-1 ring-inset ${statusStyles[event.status]}`}
                     >
                       {event.status}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                        event.visibility === "private"
+                          ? "bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-200"
+                          : "bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-200"
+                      }`}
+                    >
+                      {event.visibility === "private" ? "Private" : "Public"}
                     </span>
                     {isSelected && (
                       <span className="flex items-center gap-1 text-xs font-bold text-emerald-600">
@@ -260,8 +421,26 @@ function EventSelectionPage() {
                       ? "Unavailable"
                       : isSelected
                         ? "Continue with event"
-                        : "Select event"}
+                        : isHeld
+                          ? "Switch to held event"
+                          : event.visibility === "private" && user.role === "user"
+                            ? "Register for private event"
+                            : "Select event"}
                   </Button>
+                  {user.role === "user" &&
+                    event.visibility === "private" &&
+                    isHeldPrivate && (
+                      <Button
+                        type="button"
+                        className="mt-2 w-full"
+                        variant="outline"
+                        disabled={Boolean(selectingId)}
+                        onClick={() => openPrivateEvent(event)}
+                      >
+                        <QrCode className="size-4" />
+                        Show/refresh QR pass
+                      </Button>
+                    )}
                 </article>
               );
             })}
@@ -309,6 +488,157 @@ function EventSelectionPage() {
                   <LoaderCircle className="size-4 animate-spin" />
                 ) : null}
                 Confirm event
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {privateEvent && (
+        <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-950/60 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="private-registration-title"
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wide text-violet-700">
+                  Private event
+                </p>
+                <h2
+                  id="private-registration-title"
+                  className="mt-1 text-xl font-bold text-slate-950"
+                >
+                  Register for this event
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  {privateEvent.name}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setPrivateEvent(null)}
+              >
+                Close
+              </Button>
+            </div>
+
+            {privateError && (
+              <div className="mt-4">
+                <FormAlert>{privateError}</FormAlert>
+              </div>
+            )}
+
+            <form onSubmit={submitPrivateRegistration}>
+              <label className="mt-5 block text-sm font-semibold text-slate-800">
+                Invited email or phone number
+                <Input
+                  className="mt-2"
+                  type="text"
+                  autoComplete="email"
+                  value={privateIdentifier}
+                  onChange={(inputEvent) =>
+                    setPrivateIdentifier(inputEvent.target.value)
+                  }
+                />
+              </label>
+              <p className="mt-2 text-xs leading-5 text-slate-500">
+                Leave blank only if this private event has open registration.
+              </p>
+
+              <div className="mt-6 flex justify-end gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={privateSubmitting}
+                  onClick={() => {
+                    setPrivateEvent(null);
+                    setPrivateError("");
+                  }}
+                >
+                  Close
+                </Button>
+                <Button type="submit" disabled={privateSubmitting}>
+                  {privateSubmitting ? (
+                    <LoaderCircle className="size-4 animate-spin" />
+                  ) : (
+                    <QrCode className="size-4" />
+                  )}
+                  {privateEvent._id === privateEventId
+                    ? "Show/refresh QR pass"
+                    : "Register & show QR"}
+                </Button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {privatePassOpen && privatePass && (
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/60 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="private-pass-title"
+            className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="text-center">
+              <p className="text-xs font-bold uppercase tracking-wide text-violet-700">
+                Private event pass
+              </p>
+              <h2
+                id="private-pass-title"
+                className="mt-1 text-2xl font-bold text-slate-950"
+              >
+                {privatePass.event.name}
+              </h2>
+              <p className="mt-3 text-sm text-slate-600">
+                {privatePass.user.name}
+              </p>
+              <p className="mt-1 font-mono text-sm text-slate-600">
+                {privatePass.user.userCode}
+              </p>
+              <span className="mt-3 inline-flex rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold capitalize text-emerald-700">
+                {privatePass.registration.status.replace("_", " ")}
+              </span>
+              {qrError && (
+                <div className="mt-4 text-left">
+                  <FormAlert>{qrError}</FormAlert>
+                </div>
+              )}
+              {qrImage ? (
+                <img
+                  src={qrImage}
+                  alt={`QR pass for ${privatePass.event.name}`}
+                  className="mx-auto mt-5 size-64 rounded-xl border border-slate-100 bg-white p-2"
+                />
+              ) : (
+                !qrError && (
+                  <div className="mt-5 grid size-64 place-items-center rounded-xl bg-slate-50 text-sm text-slate-500">
+                    Preparing QR code...
+                  </div>
+                )
+              )}
+            </div>
+            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={closePrivatePass}
+              >
+                Close
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  closePrivatePass();
+                  navigate(getDashboardPath("user"), { replace: true });
+                }}
+              >
+                Continue to dashboard
               </Button>
             </div>
           </section>

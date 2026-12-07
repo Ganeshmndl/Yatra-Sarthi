@@ -5,10 +5,12 @@ import Match from "../models/Match.js";
 import MissingReport from "../models/MissingReport.js";
 import SOSRequest from "../models/SOSRequest.js";
 import User from "../models/User.js";
+import clearEventSelection from "../utils/clearEventSelection.js";
 import { deleteCloudinaryPhoto, uploadedPhoto } from "../utils/recordHelpers.js";
 
-const roles = ["user", "committee", "admin"];
+const roles = ["user", "committee", "admin", "checkin_staff"];
 const eventStatuses = ["upcoming", "active", "completed"];
+const eventVisibilities = ["public", "private"];
 
 const parseBoundaryPoints = (value, res) => {
   let points = value;
@@ -70,6 +72,7 @@ const serializeEventPayload = (body, res) => {
   if (body.endDate !== undefined) payload.endDate = new Date(body.endDate);
   if (body.capacity !== undefined) payload.capacity = Number(body.capacity);
   if (body.status !== undefined) payload.status = body.status;
+  if (body.visibility !== undefined) payload.visibility = body.visibility;
   if (body.committeeIds !== undefined) {
     const raw = Array.isArray(body.committeeIds)
       ? body.committeeIds
@@ -115,6 +118,14 @@ const validateEventPayload = (payload, isCreate, res) => {
   if (payload.status !== undefined && !eventStatuses.includes(payload.status)) {
     res.status(400);
     throw new Error(`Status must be one of: ${eventStatuses.join(", ")}`);
+  }
+
+  if (
+    payload.visibility !== undefined &&
+    !eventVisibilities.includes(payload.visibility)
+  ) {
+    res.status(400);
+    throw new Error(`Visibility must be one of: ${eventVisibilities.join(", ")}`);
   }
 
   if (payload.committeeIds?.some((id) => !mongoose.isValidObjectId(id))) {
@@ -238,6 +249,8 @@ const updateUser = async (req, res) => {
       res.status(400);
       throw new Error("Invalid event ID");
     }
+    updates.activeEventId = updates.eventId;
+    updates.publicEventId = updates.eventId;
   }
   const user = await User.findByIdAndUpdate(req.params.id, updates, {
     new: true,
@@ -249,6 +262,15 @@ const updateUser = async (req, res) => {
     res.status(404);
     throw new Error("User not found");
   }
+  if (
+    req.body.role !== undefined &&
+    req.body.role !== "checkin_staff"
+  ) {
+    await Event.updateMany(
+      { checkInStaffIds: user._id },
+      { $pull: { checkInStaffIds: user._id } },
+    );
+  }
   res.json({ user });
 };
 
@@ -258,15 +280,73 @@ const resetUserEventLock = async (req, res) => {
     throw new Error("Invalid user ID");
   }
 
+  const requestedSlot = req.body.slot;
+  if (
+    requestedSlot !== undefined &&
+    !["public", "private"].includes(requestedSlot)
+  ) {
+    res.status(400);
+    throw new Error("slot must be either public or private");
+  }
+
+  const currentUser = await User.findById(req.params.id);
+  if (!currentUser) {
+    res.status(404);
+    throw new Error("User not found");
+  }
+
+  const publicEventId =
+    currentUser.publicEventId ||
+    (!currentUser.privateEventId ? currentUser.eventId : null);
+  const privateEventId = currentUser.privateEventId;
+  const activeEventId =
+    currentUser.activeEventId || currentUser.eventId || publicEventId;
+  const activeSlot =
+    activeEventId &&
+    privateEventId &&
+    activeEventId.toString() === privateEventId.toString()
+      ? "private"
+      : "public";
+  const slot = requestedSlot || activeSlot;
+  const slotPrefix = slot === "private" ? "private" : "public";
+  const updates = {
+    [`${slotPrefix}SelectedAt`]: null,
+    [`${slotPrefix}NextSwitchAt`]: null,
+    [`${slotPrefix}CorrectionUsed`]: false,
+  };
+
+  if (requestedSlot !== undefined) {
+    updates[`${slotPrefix}EventId`] = null;
+    const clearedEventId =
+      slot === "private" ? privateEventId : publicEventId;
+    if (
+      clearedEventId &&
+      activeEventId &&
+      clearedEventId.toString() === activeEventId.toString()
+    ) {
+      const nextEventId = slot === "private" ? publicEventId : privateEventId;
+      const nextPrefix = slot === "private" ? "public" : "private";
+      updates.activeEventId = nextEventId || null;
+      updates.eventId = nextEventId || null;
+      updates.eventSelectedAt = nextEventId
+        ? currentUser[`${nextPrefix}SelectedAt`] || null
+        : null;
+      updates.nextEventSwitchAt = nextEventId
+        ? currentUser[`${nextPrefix}NextSwitchAt`] || null
+        : null;
+      updates.eventSwitchCorrectionUsed = nextEventId
+        ? currentUser[`${nextPrefix}CorrectionUsed`] || false
+        : false;
+    }
+  } else {
+    updates.eventSelectedAt = null;
+    updates.nextEventSwitchAt = null;
+    updates.eventSwitchCorrectionUsed = false;
+  }
+
   const user = await User.findByIdAndUpdate(
     req.params.id,
-    {
-      $set: {
-        eventSelectedAt: null,
-        nextEventSwitchAt: null,
-        eventSwitchCorrectionUsed: false,
-      },
-    },
+    { $set: updates },
     { new: true, runValidators: true },
   )
     .select("-password")
@@ -290,7 +370,20 @@ const deleteUser = async (req, res) => {
     res.status(404);
     throw new Error("User not found");
   }
-  await Event.updateMany({ committeeIds: user._id }, { $pull: { committeeIds: user._id } });
+  await Event.updateMany(
+    {
+      $or: [
+        { committeeIds: user._id },
+        { checkInStaffIds: user._id },
+      ],
+    },
+    {
+      $pull: {
+        committeeIds: user._id,
+        checkInStaffIds: user._id,
+      },
+    },
+  );
   res.json({ message: "User deleted" });
 };
 
@@ -364,7 +457,7 @@ const deleteEvent = async (req, res) => {
     throw new Error("Event not found");
   }
   await Promise.all([
-    User.updateMany({ eventId: event._id }, { $set: { eventId: null } }),
+    clearEventSelection(event._id),
     Match.deleteMany({ eventId: event._id }),
     deleteCloudinaryPhoto(event.banner),
   ]);
@@ -395,7 +488,42 @@ const assignCommittee = async (req, res) => {
   res.json({ event });
 };
 
+const assignCheckInStaff = async (req, res) => {
+  const { staffId, action = "assign" } = req.body;
+  if (!mongoose.isValidObjectId(staffId)) {
+    res.status(400);
+    throw new Error("Valid staffId is required");
+  }
+  if (!["assign", "remove"].includes(action)) {
+    res.status(400);
+    throw new Error("action must be either assign or remove");
+  }
+
+  const staffMember = await User.findOne({
+    _id: staffId,
+    role: "checkin_staff",
+  });
+  if (!staffMember) {
+    res.status(404);
+    throw new Error("Check-In Staff user not found");
+  }
+
+  const update =
+    action === "remove"
+      ? { $pull: { checkInStaffIds: staffMember._id } }
+      : { $addToSet: { checkInStaffIds: staffMember._id } };
+  const event = await Event.findByIdAndUpdate(req.params.id, update, {
+    new: true,
+  }).populate("checkInStaffIds", "name email userCode");
+  if (!event) {
+    res.status(404);
+    throw new Error("Event not found");
+  }
+  res.json({ event });
+};
+
 export {
+  assignCheckInStaff,
   assignCommittee,
   createEvent,
   deleteEvent,

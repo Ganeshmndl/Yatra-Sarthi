@@ -55,13 +55,52 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ["user", "committee", "admin"],
+    enum: ["user", "committee", "admin", "checkin_staff"],
     default: "user",
   },
   eventId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "Event",
     default: null,
+  },
+  publicEventId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Event",
+    default: null,
+  },
+  privateEventId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Event",
+    default: null,
+  },
+  activeEventId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Event",
+    default: null,
+  },
+  publicSelectedAt: {
+    type: Date,
+    default: null,
+  },
+  publicNextSwitchAt: {
+    type: Date,
+    default: null,
+  },
+  publicCorrectionUsed: {
+    type: Boolean,
+    default: false,
+  },
+  privateSelectedAt: {
+    type: Date,
+    default: null,
+  },
+  privateNextSwitchAt: {
+    type: Date,
+    default: null,
+  },
+  privateCorrectionUsed: {
+    type: Boolean,
+    default: false,
   },
   eventSelectedAt: {
     type: Date,
