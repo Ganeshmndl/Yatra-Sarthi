@@ -343,7 +343,7 @@ function CommitteeMatchCenterContent() {
                     </div>
                     <StatusBadge status={match.status} />
                   </div>
-                  <div className="mt-5 grid gap-2 text-xs font-bold text-purple-900 sm:grid-cols-4">
+                  <div className="mt-5 grid grid-cols-2 gap-2 text-xs font-bold text-purple-900 xl:grid-cols-4">
                     <span>Age {match.scoreDetails.age}</span>
                     <span>Gender {match.scoreDetails.gender}</span>
                     <span>Location {match.scoreDetails.location}</span>

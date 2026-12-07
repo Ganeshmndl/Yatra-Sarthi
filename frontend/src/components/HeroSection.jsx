@@ -139,7 +139,7 @@ function HeroSection() {
   return (
     <section id="home" className="relative overflow-hidden bg-white">
       <div className="hero-grid absolute inset-0" aria-hidden="true" />
-      <div className="relative mx-auto grid max-w-[1200px] items-center gap-14 px-4 pb-20 pt-16 sm:px-6 sm:pt-20 lg:grid-cols-[.92fr_1.08fr] lg:px-8 lg:py-24">
+      <div className="app-container relative grid items-center gap-14 pb-20 pt-16 sm:pt-20 lg:grid-cols-[.92fr_1.08fr] lg:py-24">
         <div className="max-w-xl">
           <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm">
             <span className="size-1.5 rounded-full bg-emerald-500" />

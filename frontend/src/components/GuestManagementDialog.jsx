@@ -122,12 +122,12 @@ function GuestManagementDialog({ event, token, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/60 p-3 sm:p-6">
+    <div className="fixed inset-0 z-[70] grid items-end bg-slate-950/60 sm:place-items-center sm:p-4">
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="guest-management-title"
-        className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        className="app-modal-panel flex max-h-[100dvh] w-full flex-col overflow-hidden rounded-t-2xl sm:max-h-[92vh] sm:max-w-4xl sm:rounded-2xl"
       >
         <header className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-7">
           <div>

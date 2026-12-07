@@ -21,7 +21,7 @@ function EventCard({ name, location, date, crowd, volunteers, reports, imagePosi
       <div className="p-5">
         <h3 className="text-lg font-bold tracking-tight text-slate-950">{name}</h3>
         <p className="mt-2 flex items-center gap-2 text-sm text-slate-500"><CalendarDays className="size-4" />{date}</p>
-        <div className="mt-5 grid grid-cols-3 border-y border-slate-100 py-4">
+        <div className="mt-5 grid grid-cols-1 gap-3 border-y border-slate-100 py-4 sm:grid-cols-3 sm:gap-0">
           <div><strong className="block text-sm text-slate-900">{crowd}</strong><span className="text-[10px] text-slate-500">Expected</span></div>
           <div className="border-x border-slate-100 px-3"><strong className="block text-sm text-slate-900">{volunteers}</strong><span className="text-[10px] text-slate-500">Volunteers</span></div>
           <div className="pl-3"><strong className="block text-sm text-slate-900">{reports}</strong><span className="text-[10px] text-slate-500">Reports</span></div>

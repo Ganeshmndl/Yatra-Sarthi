@@ -182,8 +182,8 @@ function CommitteeReportsContent() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+          <table className="app-table min-w-[920px]">
+            <thead>
               <tr>
                 <th className="px-5 py-3">Photo</th>
                 <th className="px-5 py-3">{type === "missing" ? "Name" : "Approx Age"}</th>

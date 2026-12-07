@@ -235,7 +235,7 @@ function CommitteeMapContent() {
       title="Event Map"
       description="View event infrastructure"
     >
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+      <div className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Card>
           <CardContent className="p-4">
             <p className="text-sm font-semibold text-slate-500">
@@ -282,8 +282,8 @@ function CommitteeMapContent() {
         </p>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="md:col-span-1">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-4">
+        <div className="xl:col-span-1">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm h-[600px] overflow-y-auto">
             <h3 className="text-sm font-bold text-slate-900 mb-3">
               <MapPin className="size-4 inline mr-2" />
@@ -318,7 +318,7 @@ function CommitteeMapContent() {
             </div>
           </div>
         </div>
-        <div className="md:col-span-3">
+        <div className="xl:col-span-3">
           <div className="h-[600px] rounded-2xl overflow-hidden border border-slate-200 shadow-sm relative">
             <MapContainer
               center={[19.9975, 73.7898]}

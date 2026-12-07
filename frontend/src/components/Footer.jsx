@@ -1,24 +1,19 @@
 import {
   Facebook,
-  HeartHandshake,
   Instagram,
   Linkedin,
   Mail,
   MapPin,
   Phone,
 } from "lucide-react";
+import Brand from "@/components/Brand";
 
 function Footer() {
   return (
     <footer id="contact" className="bg-slate-950 text-slate-300">
-      <div className="mx-auto grid max-w-[1200px] gap-10 px-4 py-14 sm:grid-cols-2 sm:px-6 lg:grid-cols-[1.4fr_.8fr_1fr_.8fr] lg:px-8">
+      <div className="app-container grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.4fr_.8fr_1fr_.8fr]">
         <div>
-          <div className="flex items-center gap-2.5 text-white">
-            <span className="grid size-10 place-items-center rounded-xl bg-brand-600">
-              <HeartHandshake className="size-5" />
-            </span>
-            <span className="text-xl font-extrabold">Yatra Saarthi</span>
-          </div>
+          <Brand to="/" className="w-fit rounded-xl bg-white p-2" />
           <p className="mt-4 max-w-sm text-sm leading-6 text-slate-400">
             Building safer, more connected communities through reliable event
             safety and missing person assistance.
@@ -75,7 +70,7 @@ function Footer() {
         </div>
       </div>
       <div className="border-t border-slate-800">
-        <div className="mx-auto flex max-w-[1200px] flex-col gap-3 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+        <div className="app-container flex flex-col gap-3 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
           <p>&copy; 2026 Yatra Saarthi. All rights reserved.</p>
           <p>Privacy Policy &nbsp; Terms of Service &nbsp; Accessibility</p>
         </div>

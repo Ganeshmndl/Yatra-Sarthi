@@ -1,11 +1,11 @@
 import { Link } from "react-router-dom";
 import {
   CheckCircle2,
-  HeartHandshake,
   LockKeyhole,
   ShieldCheck,
   UsersRound,
 } from "lucide-react";
+import Brand from "@/components/Brand";
 
 const trustItems = [
   [
@@ -32,18 +32,7 @@ function AuthLayout({ eyebrow, title, description, children }) {
         <aside className="relative hidden overflow-hidden bg-slate-950 p-12 text-white lg:flex lg:flex-col">
           <div className="hero-grid absolute inset-0 opacity-50" />
           <div className="absolute -left-28 top-1/3 size-96 rounded-full bg-brand-600/20 blur-3xl" />
-          <Link
-            to="/"
-            className="relative flex items-center gap-2.5"
-            aria-label="Yatra Saarthi home"
-          >
-            <span className="grid size-10 place-items-center rounded-xl bg-brand-600">
-              <HeartHandshake className="size-5" />
-            </span>
-            <span className="text-xl font-extrabold tracking-tight">
-              Yatra Saarthi
-            </span>
-          </Link>
+          <Brand to="/" className="relative w-fit rounded-xl bg-white px-3 py-2" />
 
           <div className="relative my-auto max-w-lg">
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-300">
@@ -81,14 +70,7 @@ function AuthLayout({ eyebrow, title, description, children }) {
 
         <section className="flex min-w-0 flex-col">
           <header className="flex h-20 items-center justify-between px-5 sm:px-8">
-            <Link to="/" className="flex items-center gap-2.5 lg:hidden">
-              <span className="grid size-9 place-items-center rounded-xl bg-brand-600 text-white">
-                <HeartHandshake className="size-4" />
-              </span>
-              <span className="font-extrabold tracking-tight">
-                Yatra Saarthi
-              </span>
-            </Link>
+            <Brand to="/" className="lg:hidden" />
             <Link
               to="/"
               className="ml-auto text-sm font-semibold text-slate-500 transition hover:text-brand-600"

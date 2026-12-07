@@ -171,11 +171,11 @@ function TrustStrip() {
   ];
   return (
     <section className="border-y border-slate-200 bg-slate-50/70">
-      <div className="mx-auto max-w-[1200px] px-4 py-10 sm:px-6 lg:px-8">
+      <div className="app-container py-10">
         <p className="text-center text-xs font-bold uppercase tracking-[.18em] text-slate-400">
           Trusted during community events
         </p>
-        <div className="mt-7 grid grid-cols-2 gap-5 md:grid-cols-4">
+        <div className="mt-7 grid grid-cols-2 gap-5 xl:grid-cols-4">
           {groups.map((group, index) => {
             const Icon = [Users, ShieldCheck, UserCheck, Radio][index];
             return (
@@ -218,8 +218,8 @@ function LandingPage() {
         <HeroSection />
         <TrustStrip />
 
-        <section className="px-4 py-20 sm:px-6 lg:px-8">
-          <div className="mx-auto grid max-w-[1200px] grid-cols-2 gap-x-8 gap-y-10 lg:grid-cols-4">
+        <section className="py-20">
+          <div className="app-container grid grid-cols-2 gap-x-8 gap-y-10 xl:grid-cols-4">
             {[
               ["48,000+", "Attendees Protected"],
               ["320+", "Cases Managed"],
@@ -240,9 +240,9 @@ function LandingPage() {
 
         <section
           id="about"
-          className="scroll-mt-20 bg-slate-950 px-4 py-24 text-white sm:px-6 lg:px-8"
+          className="scroll-mt-20 bg-slate-950 py-24 text-white"
         >
-          <div className="mx-auto max-w-[1200px]">
+          <div className="app-container">
             <SectionHeading
               theme="dark"
               eyebrow="How Yatra Saarthi works"
@@ -291,9 +291,9 @@ function LandingPage() {
 
         <section
           id="events"
-          className="scroll-mt-20 px-4 py-24 sm:px-6 lg:px-8"
+          className="scroll-mt-20 py-24"
         >
-          <div className="mx-auto max-w-[1200px]">
+          <div className="app-container">
             <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-end">
               <SectionHeading
                 align="left"
@@ -306,7 +306,7 @@ function LandingPage() {
                 <ArrowRight className="size-4" />
               </Button>
             </div>
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
               {events.map((event) => (
                 <EventCard key={event.name} {...event} />
               ))}
@@ -314,8 +314,8 @@ function LandingPage() {
           </div>
         </section>
 
-        <section className="border-y border-slate-200 bg-slate-50 px-4 py-24 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-[1200px]">
+        <section className="border-y border-slate-200 bg-slate-50 py-24">
+          <div className="app-container">
             <SectionHeading
               eyebrow="The platform"
               title="Built for the reality of event operations"
@@ -362,15 +362,15 @@ function LandingPage() {
 
         <section
           id="features"
-          className="scroll-mt-20 px-4 py-24 sm:px-6 lg:px-8"
+          className="scroll-mt-20 py-24"
         >
-          <div className="mx-auto max-w-[1200px]">
+          <div className="app-container">
             <SectionHeading
               eyebrow="Core capabilities"
               title="The essentials, without operational clutter"
               description="Purpose-built tools for reporting, verification, response, and coordination."
             />
-            <div className="grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-x-8 gap-y-10 sm:grid-cols-2 xl:grid-cols-3">
               {features.map((feature) => (
                 <FeatureCard key={feature.title} {...feature} />
               ))}
@@ -378,8 +378,8 @@ function LandingPage() {
           </div>
         </section>
 
-        <section className="px-4 pb-24 sm:px-6 lg:px-8">
-          <div className="mx-auto grid max-w-[1200px] overflow-hidden rounded-3xl bg-brand-600 lg:grid-cols-[1fr_.85fr]">
+        <section className="pb-24">
+          <div className="app-container mx-auto grid overflow-hidden rounded-2xl bg-brand-600 lg:grid-cols-[1fr_.85fr]">
             <div className="p-8 text-white sm:p-12 lg:p-16">
               <p className="text-xs font-bold uppercase tracking-[.18em] text-blue-200">
                 Volunteer network
@@ -454,7 +454,7 @@ function LandingPage() {
         </section>
 
         <section className="bg-slate-50 px-4 py-24 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-[1200px]">
+          <div className="app-container">
             <SectionHeading
               eyebrow="Community voices"
               title="Trusted by the people keeping events safe"
@@ -505,7 +505,7 @@ function LandingPage() {
         </section>
 
         <section className="px-4 py-24 sm:px-6 lg:px-8">
-          <div className="mx-auto grid max-w-[1200px] gap-14 lg:grid-cols-[.75fr_1.25fr] lg:items-center">
+          <div className="app-container mx-auto grid gap-14 lg:grid-cols-[.75fr_1.25fr] lg:items-center">
             <div>
               <p className="text-xs font-bold uppercase tracking-[.18em] text-brand-600">
                 Security and trust
@@ -563,8 +563,8 @@ function LandingPage() {
           </div>
         </section>
 
-        <section className="px-4 pb-24 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-[1200px] rounded-3xl bg-slate-950 px-6 py-16 text-center text-white sm:px-12">
+        <section className="pb-24">
+          <div className="app-container mx-auto rounded-2xl bg-slate-950 px-6 py-16 text-center text-white sm:px-12">
             <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
               Ready to improve event safety?
             </h2>

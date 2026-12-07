@@ -71,7 +71,7 @@ function NotificationBell() {
         size="icon"
         onClick={() => setIsOpen(!isOpen)}
         aria-label="Notifications"
-        className="relative"
+        className="relative !size-11"
       >
         <Bell className="size-4" />
         {unreadCount > 0 && (

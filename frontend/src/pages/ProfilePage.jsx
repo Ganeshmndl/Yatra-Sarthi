@@ -1,9 +1,12 @@
-import { HeartHandshake, LogOut, UserRound } from "lucide-react";
+import { LogOut, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import ProfileMenu from "@/components/ProfileMenu";
+import { useNavigate } from "react-router-dom";
+import AppLayout from "@/components/AppLayout";
+import NotificationBell from "@/components/NotificationBell";
+import UserEventSwitcher from "@/components/UserEventSwitcher";
 import useAuth from "@/hooks/useAuth";
 import { getDashboardPath } from "@/lib/auth";
+import { getRoleNavigation } from "@/lib/roleNavigation";
 import { apiRequest } from "@/lib/api";
 
 const getProfileImageUrl = (profileImage) =>
@@ -76,25 +79,27 @@ function ProfilePage() {
 
   const hasChanges =
     name.trim() !== user.name || Boolean(selectedPhoto);
+  const headerControls = () => (
+    <div className="grid w-full gap-2 xl:flex xl:w-auto xl:items-center">
+      {user.role === "user" && <UserEventSwitcher />}
+      {["user", "committee", "admin", "checkin_staff"].includes(user.role) && (
+        <div className="flex justify-end">
+          <NotificationBell />
+        </div>
+      )}
+    </div>
+  );
 
   return (
-    <main className="min-h-screen bg-[#f7f8fa]">
-      <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 bg-white/95 backdrop-blur">
-        <div className="flex h-16 w-full items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link
-            to={getDashboardPath(user.role)}
-            className="flex items-center gap-2.5 whitespace-nowrap"
-          >
-            <span className="grid size-9 place-items-center rounded-xl bg-slate-950 text-white">
-              <HeartHandshake className="size-4" />
-            </span>
-            <span className="font-extrabold tracking-tight">Yatra Saarthi</span>
-          </Link>
-          <ProfileMenu />
-        </div>
-      </header>
-
-      <section className="w-full px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+    <AppLayout
+      headerProps={{
+        brandTo: getDashboardPath(user.role),
+        links: getRoleNavigation(user.role),
+        roleLabel: `${user.role} account`,
+        controls: headerControls,
+      }}
+    >
+      <section className="app-container py-8 sm:py-10">
         <div className="mx-auto max-w-3xl">
           <div className="mb-6">
             <p className="text-sm font-semibold text-slate-500">
@@ -155,7 +160,7 @@ function ProfilePage() {
                     maxLength={80}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
-                    className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                    className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3 text-sm text-[#111827] outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100"
                   />
                 </label>
                 <ReadOnlyField label="Email" value={user.email} />
@@ -207,7 +212,7 @@ function ProfilePage() {
           </form>
         </div>
       </section>
-    </main>
+    </AppLayout>
   );
 }
 

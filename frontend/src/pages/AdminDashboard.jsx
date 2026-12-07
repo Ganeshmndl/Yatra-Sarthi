@@ -1221,8 +1221,8 @@ function MapLocationsPanel(props) {
             <h2 className="font-bold text-slate-950">Map locations</h2>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <table className="app-table min-w-[900px]">
+              <thead>
                 <tr>
                   {[
                     "Name",
@@ -1609,8 +1609,8 @@ function UsersPanel({
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+          <table className="app-table min-w-[900px]">
+            <thead>
               <tr>
                 {[
                   "Name",
@@ -1801,7 +1801,7 @@ function UsersPanel({
 
       {confirmation && confirmationDetails && (
         <div
-          className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/55 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[80] grid items-end bg-slate-950/55 backdrop-blur-[2px] sm:place-items-center sm:p-4"
           onMouseDown={(event) => {
             if (
               event.target === event.currentTarget &&
@@ -1816,7 +1816,7 @@ function UsersPanel({
             aria-modal="true"
             aria-labelledby="user-confirmation-title"
             aria-describedby="user-confirmation-description"
-            className="w-full max-w-lg rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl sm:p-7"
+            className="app-modal-panel max-h-[100dvh] w-full overflow-y-auto rounded-t-2xl p-6 sm:max-h-[92vh] sm:max-w-lg sm:rounded-2xl sm:p-7"
           >
             <div
               className={`grid size-11 place-items-center rounded-xl ${

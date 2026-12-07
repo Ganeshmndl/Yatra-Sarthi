@@ -53,7 +53,7 @@ function ProfileMenu() {
         aria-haspopup="menu"
         aria-expanded={isOpen}
         onClick={() => setIsOpen((open) => !open)}
-        className="grid size-9 place-items-center overflow-hidden rounded-full bg-brand-50 text-sm font-bold text-brand-700 ring-1 ring-slate-200 hover:ring-brand-300"
+        className="grid size-11 place-items-center overflow-hidden rounded-full bg-brand-50 text-sm font-bold text-brand-700 ring-1 ring-slate-200 hover:ring-brand-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2"
       >
         {profileImageUrl ? (
           <img

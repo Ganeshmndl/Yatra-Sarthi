@@ -158,7 +158,7 @@ function FamilyPage() {
               Close
             </Button>
           </div>
-          <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             <div>
               <Label htmlFor="member-name">Name</Label>
               <Input
@@ -235,7 +235,7 @@ function FamilyPage() {
                 onChange={(event) => setPhoto(event.target.files[0] || null)}
               />
             </div>
-            <div className="sm:col-span-2 lg:col-span-3">
+            <div className="sm:col-span-2 xl:col-span-3">
               <Label htmlFor="medical-notes">Medical notes</Label>
               <Textarea
                 id="medical-notes"

@@ -9,8 +9,9 @@ import {
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import AppLayout from "@/components/AppLayout";
 import FormAlert from "@/components/FormAlert";
-import ProfileMenu from "@/components/ProfileMenu";
+import NotificationBell from "@/components/NotificationBell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -39,7 +40,7 @@ const statsCards = [
 ];
 
 function CheckInPage() {
-  const { token, user } = useAuth();
+  const { token } = useAuth();
   const [events, setEvents] = useState([]);
   const [eventId, setEventId] = useState("");
   const [stats, setStats] = useState(null);
@@ -429,53 +430,32 @@ function CheckInPage() {
     return <div className="space-y-3">{guests.map((guest) => renderGuestCard(guest))}</div>;
   };
 
-  return (
-    <main className="min-h-screen bg-slate-50">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-600">
-              Yatra Saarthi
-            </p>
-            <h1 className="truncate text-lg font-bold text-slate-950">
-              Gate check-in
-            </h1>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="hidden text-right sm:block">
-              <span className="block text-xs font-semibold text-slate-700">
-                {user.name}
-              </span>
-              <span className="block text-[10px] text-slate-500">
-                Check-In Staff
-              </span>
-            </span>
-            <ProfileMenu />
-          </div>
-        </div>
-      </header>
+  const navigation = [
+    { label: "Scan", icon: QrCode, active: activeTab === "scan", onClick: () => changeTab("scan") },
+    { label: "Search", icon: Search, active: activeTab === "search", onClick: () => changeTab("search") },
+    { label: "Guests", icon: UsersRound, active: activeTab === "guests", onClick: () => changeTab("guests") },
+  ];
 
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wide text-brand-600">
-                Assigned private events
-              </p>
-              <h2 className="mt-1 text-xl font-bold text-slate-950">
-                Select gate event
-              </h2>
-            </div>
-            <div className="w-full sm:max-w-md">
+  return (
+      <AppLayout
+        headerProps={{
+          brandTo: "/checkin",
+          links: navigation,
+          roleLabel: "Check-In Staff",
+          controls: () => (
+            <div className="grid w-full gap-2 xl:flex xl:w-auto xl:items-center">
               <Select
                 aria-label="Assigned event"
                 value={eventId}
                 disabled={loadingEvents || events.length === 0}
                 onChange={(changeEvent) => setEventId(changeEvent.target.value)}
+                className="w-full xl:max-w-64"
               >
                 {events.length === 0 ? (
                   <option value="">
-                    {loadingEvents ? "Loading assigned events..." : "No assigned events"}
+                    {loadingEvents
+                      ? "Loading assigned events..."
+                      : "No assigned events"}
                   </option>
                 ) : (
                   events.map((event) => (
@@ -485,6 +465,23 @@ function CheckInPage() {
                   ))
                 )}
               </Select>
+              <div className="flex justify-end">
+                <NotificationBell />
+              </div>
+            </div>
+          ),
+        }}
+      >
+      <div className="app-container py-6 sm:py-8">
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide text-brand-600">
+                Assigned private events
+              </p>
+              <h2 className="mt-1 text-xl font-bold text-slate-950">
+                Select gate event
+              </h2>
             </div>
           </div>
           {eventError && (
@@ -538,27 +535,6 @@ function CheckInPage() {
             </section>
 
             <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="flex overflow-x-auto border-b border-slate-200 px-3 sm:px-5">
-                {[
-                  ["scan", "Scan"],
-                  ["search", "Search"],
-                  ["guests", "Guests"],
-                ].map(([tab, label]) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    aria-current={activeTab === tab ? "page" : undefined}
-                    onClick={() => changeTab(tab)}
-                    className={`shrink-0 border-b-2 px-4 py-3 text-sm font-semibold ${
-                      activeTab === tab
-                        ? "border-brand-600 text-brand-700"
-                        : "border-transparent text-slate-500 hover:text-slate-900"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
 
               {dataError && (
                 <div className="px-4 pt-4 sm:px-6">
@@ -766,7 +742,7 @@ function CheckInPage() {
           </>
         )}
       </div>
-    </main>
+    </AppLayout>
   );
 }
 
