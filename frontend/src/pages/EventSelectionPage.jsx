@@ -2,21 +2,23 @@ import { useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   CheckCircle2,
-  HeartHandshake,
   LoaderCircle,
-  LogOut,
   MapPin,
   QrCode,
   Search,
   UsersRound,
 } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import QRCode from "qrcode";
+import AppLayout from "@/components/AppLayout";
 import FormAlert from "@/components/FormAlert";
+import NotificationBell from "@/components/NotificationBell";
+import UserEventSwitcher from "@/components/UserEventSwitcher";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import useAuth from "@/hooks/useAuth";
 import { getDashboardPath } from "@/lib/auth";
+import { getRoleNavigation } from "@/lib/roleNavigation";
 import { apiRequest } from "@/lib/api";
 
 const statusStyles = {
@@ -30,7 +32,6 @@ function EventSelectionPage() {
   const {
     closePrivatePass,
     loadUser,
-    logout,
     privatePass,
     privatePassIdentifier,
     privatePassOpen,
@@ -271,31 +272,27 @@ function EventSelectionPage() {
     submitSelection(pendingEvent._id);
   };
 
-  const handleLogout = () => {
-    logout();
-    navigate("/", { replace: true });
-  };
-
   return (
-    <main className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-18 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link to="/" className="flex items-center gap-2.5">
-            <span className="grid size-10 place-items-center rounded-xl bg-brand-600 text-white">
-              <HeartHandshake className="size-5" />
-            </span>
-            <span className="text-xl font-extrabold tracking-tight">
-              Crowd<span className="text-brand-600">Care</span>
-            </span>
-          </Link>
-          <Button variant="outline" onClick={handleLogout}>
-            <LogOut className="size-4" />
-            <span className="hidden sm:inline">Logout</span>
-          </Button>
-        </div>
-      </header>
-
-      <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
+    <AppLayout
+      headerProps={{
+        brandTo: getDashboardPath(user.role),
+        links: getRoleNavigation(user.role),
+        roleLabel: `${user.role} account`,
+        controls: () => (
+          <div className="grid w-full gap-2 xl:flex xl:w-auto xl:items-center">
+            {user.role === "user" && <UserEventSwitcher />}
+            {["user", "committee", "admin", "checkin_staff"].includes(
+              user.role,
+            ) && (
+              <div className="flex justify-end">
+                <NotificationBell />
+              </div>
+            )}
+          </div>
+        ),
+      }}
+    >
+      <section className="app-container py-8 sm:py-12">
         <div className="max-w-3xl">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-600">
             Event access
@@ -332,7 +329,7 @@ function EventSelectionPage() {
             <LoaderCircle className="size-8 animate-spin text-brand-600" />
           </div>
         ) : filteredEvents.length === 0 ? (
-          <div className="mt-10 rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
+          <div className="mt-10 rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
             <CalendarDays className="mx-auto size-10 text-slate-300" />
             <h2 className="mt-4 font-bold text-slate-900">No events found</h2>
             <p className="mt-2 text-sm text-slate-500">
@@ -356,7 +353,7 @@ function EventSelectionPage() {
               return (
                 <article
                   key={event._id}
-                  className="flex flex-col rounded-3xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-card"
+                  className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-card"
                 >
                   <div className="flex items-start justify-between gap-4">
                     <span
@@ -449,12 +446,12 @@ function EventSelectionPage() {
       </section>
 
       {pendingEvent && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4">
+        <div className="fixed inset-0 z-50 grid items-end bg-slate-950/50 sm:place-items-center sm:p-4">
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="event-switch-title"
-            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            className="app-modal-panel w-full rounded-t-2xl p-6 sm:max-w-md sm:rounded-2xl"
           >
             <h2
               id="event-switch-title"
@@ -495,12 +492,12 @@ function EventSelectionPage() {
       )}
 
       {privateEvent && (
-        <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-950/60 p-4">
+        <div className="fixed inset-0 z-[60] grid items-end bg-slate-950/60 sm:place-items-center sm:p-4">
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="private-registration-title"
-            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+            className="app-modal-panel max-h-[100dvh] w-full overflow-y-auto rounded-t-2xl p-6 sm:max-h-[92vh] sm:max-w-lg sm:rounded-2xl"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -578,12 +575,12 @@ function EventSelectionPage() {
       )}
 
       {privatePassOpen && privatePass && (
-        <div className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/60 p-4">
+        <div className="fixed inset-0 z-[70] grid items-end bg-slate-950/60 sm:place-items-center sm:p-4">
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="private-pass-title"
-            className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+            className="app-modal-panel max-h-[100dvh] w-full overflow-y-auto rounded-t-2xl p-6 sm:max-h-[92vh] sm:max-w-md sm:rounded-2xl"
           >
             <div className="text-center">
               <p className="text-xs font-bold uppercase tracking-wide text-violet-700">
@@ -644,7 +641,7 @@ function EventSelectionPage() {
           </section>
         </div>
       )}
-    </main>
+    </AppLayout>
   );
 }
 
