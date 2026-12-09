@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Eye,
   FileClock,
+  Info,
   LockKeyhole,
   Map,
   MapPin,
@@ -25,11 +26,11 @@ import EventCard from "@/components/EventCard";
 import ProductPreview from "@/components/ProductPreview";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
-import portraitsImage from "@/assets/testimonial-portraits.jpg";
+import { Link } from "react-router-dom";
 
 const events = [
   {
-    name: "Chhath Festival",
+    name: "Chhath Festival (Demo)",
     location: "Ganga Sagar, Janakpur",
     date: "Nov 05 - 08, 2026",
     crowd: "50K+",
@@ -38,7 +39,7 @@ const events = [
     imagePosition: "0% center",
   },
   {
-    name: "Janakpur Mela",
+    name: "Janakpur Mela (Demo)",
     location: "Janaki Mandir, Janakpur",
     date: "Nov 24, 2026",
     crowd: "35K+",
@@ -47,7 +48,7 @@ const events = [
     imagePosition: "33.33% center",
   },
   {
-    name: "Trade Fair",
+    name: "Trade Fair (Demo)",
     location: "Exhibition Ground",
     date: "Dec 12 - 18, 2026",
     crowd: "20K+",
@@ -56,7 +57,7 @@ const events = [
     imagePosition: "66.66% center",
   },
   {
-    name: "Cultural Festival",
+    name: "Cultural Festival (Demo)",
     location: "Rangabhoomi Maidan",
     date: "Jan 15 - 17, 2027",
     crowd: "15K+",
@@ -163,47 +164,39 @@ const showcases = [
 ];
 
 function TrustStrip() {
-  const groups = [
-    "Event Organizers",
-    "Committees",
-    "Volunteers",
-    "Safety Teams",
+  const capabilities = [
+    { icon: Search, label: "Missing/Found Reports", description: "Create and manage missing & found person reports with photos, last-seen details, and identity info" },
+    { icon: UserRoundCheck, label: "Face-Assisted Matching", description: "AI-assisted facial matching to help committees identify individuals faster" },
+    { icon: BellRing, label: "SOS Emergency Alerts", description: "One-tap SOS with location context sent to authorized on-ground responders" },
+    { icon: MapPin, label: "Safety-Point Map", description: "Live map of safety zones, check-in points, and volunteer positions per event" },
+    { icon: ShieldCheck, label: "Committee Verification", description: "Verified event committees review and approve reports before operational action" },
+    { icon: LockKeyhole, label: "Private-Event QR Check-In", description: "Secure QR-based check-in for private events with role-based access control" },
+    { icon: Radio, label: "Real-Time Notifications", description: "Push and in-app notifications for case updates, assignments, and alerts" },
+    { icon: UsersRound, label: "Role-Based Access", description: "Users see only tools and cases appropriate to their role: user, committee, admin, check-in staff" },
   ];
+
   return (
     <section className="border-y border-slate-200 bg-slate-50/70">
       <div className="app-container py-10">
         <p className="text-center text-xs font-bold uppercase tracking-[.18em] text-slate-400">
-          Trusted during community events
+          Platform capabilities
         </p>
-        <div className="mt-7 grid grid-cols-2 gap-5 xl:grid-cols-4">
-          {groups.map((group, index) => {
-            const Icon = [Users, ShieldCheck, UserCheck, Radio][index];
+        <div className="mt-7 grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4">
+          {capabilities.map((capability) => {
+            const Icon = capability.icon;
             return (
               <div
-                key={group}
-                className="flex items-center justify-center gap-2.5 text-sm font-semibold text-slate-600"
+                key={capability.label}
+                className="flex flex-col gap-1.5 text-sm text-slate-600"
               >
-                <Icon className="size-4 text-brand-600" />
-                {group}
+                <div className="flex items-center justify-center gap-2 text-slate-700">
+                  <Icon className="size-4 text-brand-600" />
+                </div>
+                <strong className="text-center font-semibold">{capability.label}</strong>
+                <p className="text-center text-xs text-slate-500">{capability.description}</p>
               </div>
             );
           })}
-        </div>
-        <div className="mt-8 flex flex-wrap justify-center gap-x-7 gap-y-3 border-t border-slate-200 pt-6">
-          {[
-            "Verified Reports",
-            "Committee Verification",
-            "Secure Data Handling",
-            "Real-Time Coordination",
-          ].map((item) => (
-            <span
-              key={item}
-              className="flex items-center gap-2 text-xs font-medium text-slate-500"
-            >
-              <Check className="size-3.5 text-emerald-600" />
-              {item}
-            </span>
-          ))}
         </div>
       </div>
     </section>
@@ -221,17 +214,17 @@ function LandingPage() {
         <section className="py-20">
           <div className="app-container grid grid-cols-2 gap-x-8 gap-y-10 xl:grid-cols-4">
             {[
-              ["48,000+", "Attendees Protected"],
-              ["320+", "Cases Managed"],
-              ["98%", "Successful Reunification Rate"],
-              ["4 min", "Average Response Time"],
-            ].map(([value, label]) => (
-              <div key={label} className="border-l-2 border-brand-600 pl-5">
-                <strong className="block text-3xl font-extrabold tracking-[-.04em] text-slate-950 sm:text-4xl">
-                  {value}
+              ["Missing/Found Reports", "Unified case management with photos, details, and status tracking"],
+              ["Face-Assisted Matching", "AI-assisted facial recognition to speed up identification"],
+              ["SOS Emergency Alerts", "One-tap SOS with live location shared to authorized responders"],
+              ["Safety-Point Map", "Interactive map of safety zones, check-in points, and team positions"],
+            ].map(([title, description]) => (
+              <div key={title} className="border-l-2 border-brand-600 pl-5">
+                <strong className="block text-lg font-bold text-slate-950">
+                  {title}
                 </strong>
                 <span className="mt-2 block text-sm text-slate-500">
-                  {label}
+                  {description}
                 </span>
               </div>
             ))}
@@ -301,9 +294,11 @@ function LandingPage() {
                 title="Choose the event where help is needed"
                 description="Each event has its own verified committee, volunteer network, and live report channel."
               />
-              <Button variant="outline" className="mb-12 shrink-0">
-                View all events
-                <ArrowRight className="size-4" />
+              <Button variant="outline" asChild className="mb-12 shrink-0">
+                <Link to="/select-event">
+                  View all events
+                  <ArrowRight className="size-4" />
+                </Link>
               </Button>
             </div>
             <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
@@ -409,9 +404,11 @@ function LandingPage() {
                   </p>
                 ))}
               </div>
-              <Button variant="white" className="mt-9">
-                Join as a volunteer
-                <ArrowRight className="size-4" />
+              <Button variant="white" asChild className="mt-9">
+                <Link to="/register">
+                  Join as a volunteer
+                  <ArrowRight className="size-4" />
+                </Link>
               </Button>
             </div>
             <div className="relative min-h-80 bg-slate-950 p-8 sm:p-12">
@@ -456,49 +453,51 @@ function LandingPage() {
         <section className="bg-slate-50 px-4 py-24 sm:px-6 lg:px-8">
           <div className="app-container">
             <SectionHeading
-              eyebrow="Community voices"
-              title="Trusted by the people keeping events safe"
+              eyebrow="How it works in practice"
+              title="Operational capabilities for event safety"
+              description="Each capability is designed for real event operations — from reporting to reunification."
             />
             <div className="grid gap-5 lg:grid-cols-3">
               {[
                 [
-                  "Nisha Jha",
-                  "Event Coordinator",
-                  "Yatra Saarthi gave our committee one reliable view of every report and responder during the festival.",
-                  "0% center",
+                  UsersRound,
+                  "Missing & Found Reporting",
+                  "Create detailed reports with photos, identity details, and last-seen information. Found persons can be linked to existing missing reports for faster matching.",
                 ],
                 [
-                  "Amit Yadav",
-                  "Community Volunteer",
-                  "Assignments were clear, updates were immediate, and I always knew who to contact in the field.",
-                  "50% center",
+                  ShieldCheck,
+                  "Committee Verification Workflow",
+                  "Event committees review and approve reports before they enter the operational queue. This prevents false reports and ensures responders act on verified information.",
                 ],
                 [
-                  "Priya Shah",
-                  "Family Member",
-                  "The verified updates helped us stay calm. We knew the event team was actively handling our report.",
-                  "100% center",
+                  MapPin,
+                  "Safety-Point Map & Zones",
+                  "Interactive map showing safety zones, check-in points, volunteer positions, and active alerts. Coordinators get a live operational picture of the venue.",
                 ],
-              ].map(([name, role, quote, position]) => (
-                <blockquote
-                  key={name}
+                [
+                  BellRing,
+                  "SOS Emergency Alerts",
+                  "One-tap SOS with location context sent directly to authorized on-ground responders. Priority queue with committee coordination and response status tracking.",
+                ],
+                [
+                  LockKeyhole,
+                  "Private-Event QR Check-In",
+                  "Secure QR code-based check-in for private events. Role-based access ensures only authorized attendees, volunteers, and staff enter designated zones.",
+                ],
+                [
+                  Radio,
+                  "Real-Time Notifications",
+                  "Push and in-app notifications for case updates, volunteer assignments, SOS alerts, and committee messages. Keeps all stakeholders informed without message overload.",
+                ],
+              ].map(([Icon, title, description]) => (
+                <div
+                  key={title}
                   className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
                 >
-                  <div
-                    className="mb-6 h-11 w-11 rounded-full bg-cover"
-                    style={{
-                      backgroundImage: `url(${portraitsImage})`,
-                      backgroundPosition: position,
-                    }}
-                  />
-                  <p className="text-sm leading-7 text-slate-700">"{quote}"</p>
-                  <footer className="mt-6 border-t border-slate-100 pt-4">
-                    <strong className="block text-sm text-slate-900">
-                      {name}
-                    </strong>
-                    <span className="text-xs text-slate-500">{role}</span>
-                  </footer>
-                </blockquote>
+                  <Icon className="size-5 text-brand-600" />
+                  <h3 className="mt-4 text-sm font-bold text-slate-900">{title}</h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
+                </div>
               ))}
             </div>
           </div>
@@ -573,13 +572,20 @@ function LandingPage() {
               Saarthi to coordinate safer public events.
             </p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-              <Button size="lg">Register Your Event</Button>
+              <Button size="lg" asChild>
+                <Link to="/login">
+                  Register Your Event
+                </Link>
+              </Button>
               <Button
                 variant="outline"
                 size="lg"
+                asChild
                 className="border-slate-700 bg-transparent text-white hover:border-slate-500 hover:bg-slate-900 hover:text-white"
               >
-                Get Started
+                <Link to="/register">
+                  Get Started
+                </Link>
               </Button>
             </div>
           </div>

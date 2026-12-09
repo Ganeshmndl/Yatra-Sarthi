@@ -8,6 +8,7 @@ import {
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Link } from "react-router-dom";
 
 function OperationsPreview() {
   return (
@@ -154,13 +155,17 @@ function HeroSection() {
             reunification efforts through one trusted platform.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Button size="lg">
-              <Search className="size-4" />
-              Report Missing Person
+            <Button size="lg" asChild>
+              <Link to="/user/missing/new">
+                <Search className="size-4" />
+                Report Missing Person
+              </Link>
             </Button>
-            <Button variant="outline" size="lg">
-              View Active Events
-              <ArrowRight className="size-4" />
+            <Button variant="outline" size="lg" asChild>
+              <Link to="#events">
+                View Active Events
+                <ArrowRight className="size-4" />
+              </Link>
             </Button>
           </div>
           <p className="mt-6 flex items-center gap-2 text-sm text-slate-500">

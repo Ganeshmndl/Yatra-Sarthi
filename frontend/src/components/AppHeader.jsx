@@ -1,12 +1,13 @@
 import { LogOut, Menu, X, User, BadgeCheck } from "lucide-react";
 import { useEffect, useState, useCallback } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useNavigate, useLocation } from "react-router-dom";
+import useAuth from "@/hooks/useAuth";
 import Brand from "@/components/Brand";
 import NotificationBell from "@/components/NotificationBell";
 import UserEventSwitcher from "@/components/UserEventSwitcher";
 import ProfileMenu from "@/components/ProfileMenu";
-import useAuth from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
+import { scrollToSection } from "@/lib/scroll";
 
 const isWideScreen = () =>
   typeof window !== "undefined" &&
@@ -30,9 +31,11 @@ function AppHeader({
   showProfile = true,
   actions,
   userRole = "user",
+  drawerLinks = [],
 }) {
-  const { user, logout, selectedEvent } = useAuth();
+  const { user, logout, selectedEvent, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [wideScreen, setWideScreen] = useState(isWideScreen);
   const [drawerAnimating, setDrawerAnimating] = useState(false);
@@ -51,10 +54,36 @@ function AppHeader({
     return () => mediaQuery.removeEventListener("change", updateViewport);
   }, []);
 
+  // Track active section based on scroll position
+  const [activeSection, setActiveSection] = useState("home");
+
+  useEffect(() => {
+    const sections = ["home", "features", "events", "about", "contact"];
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            setActiveSection(entry.target.id);
+          }
+        });
+      },
+      {
+        rootMargin: "-80px 0px -80% 0px", // Account for fixed header
+        threshold: 0.1,
+      }
+    );
+
+    sections.forEach((id) => {
+      const element = document.getElementById(id);
+      if (element) observer.observe(element);
+    });
+
+    return () => observer.disconnect();
+  }, []);
+
   const closeDrawer = useCallback(() => {
     setDrawerAnimating(true);
     setDrawerOpen(false);
-    // Reset animation state after transition
     setTimeout(() => setDrawerAnimating(false), 200);
   }, []);
 
@@ -68,6 +97,20 @@ function AppHeader({
     closeDrawer();
   }, [closeDrawer]);
 
+  const handleSectionClick = useCallback((sectionId, event) => {
+    event.preventDefault();
+    closeDrawer();
+    
+    // If we're not on the landing page, navigate first
+    if (location.pathname !== '/') {
+      window.location.href = `/#${sectionId}`;
+      return;
+    }
+    
+    scrollToSection(sectionId);
+    history.pushState(null, null, `#${sectionId}`);
+  }, [closeDrawer, location.pathname]);
+
   const renderLink = (item) => {
     const activeClass =
       "bg-blue-50 text-[#1D4ED8] xl:bg-blue-50 xl:text-[#1D4ED8]";
@@ -75,7 +118,6 @@ function AppHeader({
       "text-slate-600 hover:bg-slate-50 hover:text-slate-950";
     const commonClass = cn(
       "flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600",
-      item.active ? activeClass : idleClass,
       item.className,
     );
     const label = (
@@ -84,6 +126,21 @@ function AppHeader({
         <span>{item.label}</span>
       </>
     );
+
+    // Handle section links (smooth scroll to anchor)
+    if (item.sectionId) {
+      const isActive = activeSection === item.sectionId;
+      return (
+        <button
+          key={item.label}
+          type="button"
+          onClick={(e) => handleSectionClick(item.sectionId, e)}
+          className={cn(commonClass, isActive ? activeClass : idleClass)}
+        >
+          {label}
+        </button>
+      );
+    }
 
     if (item.onClick) {
       return (
@@ -202,8 +259,8 @@ function AppHeader({
     return null;
   };
 
-  // Build drawer-specific links (for admin, we might want different links)
-  const drawerLinks = links;
+  // Build drawer-specific links - use provided drawerLinks or fall back to links
+    const effectiveDrawerLinks = drawerLinks.length > 0 ? drawerLinks : links;
 
   return (
     <>
@@ -233,6 +290,16 @@ function AppHeader({
           ) : (
                   <div className="ml-auto flex items-center gap-2">
                     {showProfile && user && <NotificationBell />}
+                              {/* Show Login button beside hamburger on mobile when logged out */}
+                              {!isAuthenticated && (
+                                <button
+                                  type="button"
+                                  onClick={() => navigate("/login")}
+                                  className="hidden sm:flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-brand-700 bg-brand-50 hover:bg-brand-100 transition"
+                                >
+                                  Login
+                                </button>
+                              )}
                     <button
                       type="button"
                       className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
@@ -301,13 +368,13 @@ function AppHeader({
               </p>
             )}
             <nav aria-label="Mobile navigation" className="mt-2 grid gap-1">
-              {drawerLinks.map(renderLink)}
+                          {effectiveDrawerLinks.map(renderLink)}
             </nav>
 
             {renderProfileCard()}
 
-            <div className="mt-auto pt-4 border-t border-slate-100">
-              <NotificationBell />
+                        <div className="mt-auto pt-4 border-t border-slate-100 flex items-center justify-center">
+                          <p className="text-xs text-slate-400">Swipe or tap to close</p>
             </div>
           </aside>
         </div>

@@ -1,5 +1,6 @@
-import { ArrowUpRight, CalendarDays, MapPin } from "lucide-react";
+import { ArrowUpRight, CalendarDays, MapPin, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Link } from "react-router-dom";
 import eventImage from "@/assets/community-events.jpg";
 
 function EventCard({ name, location, date, crowd, volunteers, reports, imagePosition }) {
@@ -14,7 +15,7 @@ function EventCard({ name, location, date, crowd, volunteers, reports, imagePosi
         />
         <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent" />
         <span className="absolute left-4 top-4 flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold text-emerald-700 shadow-sm">
-          <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" /> Active
+          <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" /> Demo Event
         </span>
         <p className="absolute bottom-4 left-4 flex items-center gap-1.5 text-xs font-medium text-white"><MapPin className="size-3.5" />{location}</p>
       </div>
@@ -26,8 +27,10 @@ function EventCard({ name, location, date, crowd, volunteers, reports, imagePosi
           <div className="border-x border-slate-100 px-3"><strong className="block text-sm text-slate-900">{volunteers}</strong><span className="text-[10px] text-slate-500">Volunteers</span></div>
           <div className="pl-3"><strong className="block text-sm text-slate-900">{reports}</strong><span className="text-[10px] text-slate-500">Reports</span></div>
         </div>
-        <Button variant="ghost" className="mt-3 w-full justify-between px-0 text-brand-700 hover:bg-transparent">
-          View Event <ArrowUpRight className="size-4 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+        <Button variant="ghost" asChild className="mt-3 w-full justify-between px-0 text-brand-700 hover:bg-transparent">
+          <Link to="/select-event">
+            View All Events <ArrowUpRight className="size-4 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </Link>
         </Button>
       </div>
     </article>

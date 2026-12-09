@@ -6,7 +6,17 @@ import {
   MapPin,
   Phone,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import Brand from "@/components/Brand";
+import { handleSectionClick } from "@/lib/scroll";
+
+const sectionLinks = [
+  { label: "Home", sectionId: "home" },
+  { label: "Features", sectionId: "features" },
+  { label: "Events", sectionId: "events" },
+  { label: "About", sectionId: "about" },
+  { label: "Contact", sectionId: "contact" },
+];
 
 function Footer() {
   return (
@@ -22,18 +32,22 @@ function Footer() {
         <div>
           <h3 className="font-bold text-white">Quick Links</h3>
           <div className="mt-4 flex flex-col gap-3 text-sm">
-            <a href="#features" className="hover:text-white">
-              Features
-            </a>
-            <a href="#events" className="hover:text-white">
-              Active Events
-            </a>
-            <a href="#about" className="hover:text-white">
-              How It Works
-            </a>
-            <a href="#home" className="hover:text-white">
-              Report a Person
-            </a>
+            {sectionLinks.map((link) => (
+              <a
+                key={link.label}
+                href={`#${link.sectionId}`}
+                onClick={(e) => handleSectionClick(link.sectionId, e, null)}
+                className="hover:text-white cursor-pointer"
+              >
+                {link.label}
+              </a>
+            ))}
+            <Link to="/login" className="hover:text-white">
+              Login
+            </Link>
+            <Link to="/register" className="hover:text-white">
+              Register
+            </Link>
           </div>
         </div>
         <div>
