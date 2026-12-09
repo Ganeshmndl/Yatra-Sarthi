@@ -1,6 +1,5 @@
 import { useContext } from "react";
 import AppLayout from "@/components/AppLayout";
-import NotificationBell from "@/components/NotificationBell";
 import { Select } from "@/components/ui/select";
 import {
   CommitteeEventContext,
@@ -50,6 +49,7 @@ function CommitteeLayoutContent({ title, description, actions, children }) {
         brandTo: "/committee/dashboard",
         links: getRoleNavigation("committee"),
         roleLabel: "Committee navigation",
+        userRole: "committee",
         controls: () => (
           <div className="grid w-full gap-2 xl:flex xl:w-auto xl:items-center">
             <label className="flex min-h-11 w-full items-center gap-2 text-xs font-semibold text-slate-600 xl:w-auto">
@@ -78,9 +78,6 @@ function CommitteeLayoutContent({ title, description, actions, children }) {
                 )}
               </Select>
             </label>
-            <div className="flex justify-end">
-              <NotificationBell />
-            </div>
           </div>
         ),
       }}

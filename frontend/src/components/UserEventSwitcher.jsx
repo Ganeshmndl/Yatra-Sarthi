@@ -183,7 +183,7 @@ function UserEventSwitcher() {
           id="user-event-switcher"
           role="dialog"
           aria-label="Event switcher"
-          className="absolute left-0 z-[70] mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg xl:left-auto xl:right-0"
+          className="absolute left-0 z-[1200] mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg xl:left-auto xl:right-0"
         >
           <div className="px-4 py-3 border-b border-slate-100">
             <div className="flex items-start justify-between gap-3">

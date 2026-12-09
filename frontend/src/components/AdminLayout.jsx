@@ -7,7 +7,6 @@ import {
   UsersRound,
 } from "lucide-react";
 import AppLayout from "@/components/AppLayout";
-import NotificationBell from "@/components/NotificationBell";
 
 function AdminLayout({
   activeTab,
@@ -37,11 +36,8 @@ function AdminLayout({
         brandTo: "/admin/dashboard",
         links,
         roleLabel: "Administration",
-        controls: () => (
-          <div className="flex justify-end">
-            <NotificationBell />
-          </div>
-        ),
+        userRole: "admin",
+        controls: () => null,
       }}
     >
       <div className="app-container py-8 sm:py-10">

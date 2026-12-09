@@ -1,7 +1,9 @@
-import { LogOut, Menu, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { LogOut, Menu, X, User, BadgeCheck } from "lucide-react";
+import { useEffect, useState, useCallback } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import Brand from "@/components/Brand";
+import NotificationBell from "@/components/NotificationBell";
+import UserEventSwitcher from "@/components/UserEventSwitcher";
 import ProfileMenu from "@/components/ProfileMenu";
 import useAuth from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
@@ -10,6 +12,15 @@ const isWideScreen = () =>
   typeof window !== "undefined" &&
   window.matchMedia("(min-width: 1280px)").matches;
 
+const getInitials = (name = "") =>
+  name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("") || "U";
+
 function AppHeader({
   brandTo = "/",
   links = [],
@@ -17,45 +28,45 @@ function AppHeader({
   roleLabel,
   className,
   showProfile = true,
-  logoutEnabled = true,
   actions,
+  userRole = "user",
 }) {
-  const { user, logout } = useAuth();
+  const { user, logout, selectedEvent } = useAuth();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [wideScreen, setWideScreen] = useState(isWideScreen);
+  const [drawerAnimating, setDrawerAnimating] = useState(false);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(min-width: 1280px)");
     const updateViewport = (event) => {
       setWideScreen(event.matches);
-      if (event.matches) setDrawerOpen(false);
+      if (event.matches) {
+        setDrawerOpen(false);
+        setDrawerAnimating(false);
+      }
     };
     setWideScreen(mediaQuery.matches);
     mediaQuery.addEventListener("change", updateViewport);
     return () => mediaQuery.removeEventListener("change", updateViewport);
   }, []);
 
-  useEffect(() => {
-    if (!drawerOpen) return undefined;
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") setDrawerOpen(false);
-    };
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [drawerOpen]);
+  const closeDrawer = useCallback(() => {
+    setDrawerAnimating(true);
+    setDrawerOpen(false);
+    // Reset animation state after transition
+    setTimeout(() => setDrawerAnimating(false), 200);
+  }, []);
 
-  const closeDrawer = () => setDrawerOpen(false);
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     closeDrawer();
     logout();
     navigate("/", { replace: true });
-  };
+  }, [closeDrawer, logout, navigate]);
+
+  const handleNavLinkClick = useCallback(() => {
+    closeDrawer();
+  }, [closeDrawer]);
 
   const renderLink = (item) => {
     const activeClass =
@@ -81,7 +92,7 @@ function AppHeader({
           type="button"
           onClick={() => {
             item.onClick();
-            closeDrawer();
+            handleNavLinkClick();
           }}
           className={commonClass}
         >
@@ -95,7 +106,7 @@ function AppHeader({
         <a
           key={item.label}
           href={item.href}
-          onClick={closeDrawer}
+          onClick={handleNavLinkClick}
           className={commonClass}
         >
           {label}
@@ -108,7 +119,7 @@ function AppHeader({
         key={item.to}
         to={item.to}
         end={item.end}
-        onClick={closeDrawer}
+        onClick={handleNavLinkClick}
         className={({ isActive }) =>
           cn(commonClass, isActive && !item.active && activeClass)
         }
@@ -121,11 +132,84 @@ function AppHeader({
   const renderControls = () =>
     typeof controls === "function" ? controls() : controls;
 
+  const renderProfileCard = () => {
+    if (!user) return null;
+    const profileImageUrl =
+      typeof user?.profileImage === "string"
+        ? user.profileImage
+        : user?.profileImage?.url;
+
+    return (
+      <div className="mx-4 mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex items-start gap-3">
+          <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-brand-50 text-sm font-bold text-brand-700">
+            {profileImageUrl ? (
+              <img
+                src={profileImageUrl}
+                alt=""
+                className="size-full rounded-xl object-cover"
+              />
+            ) : (
+              getInitials(user?.name)
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-slate-900">
+              {user?.name}
+            </p>
+            <p className="mt-0.5 break-all text-xs text-slate-500">
+              {user?.email}
+            </p>
+            {user?.userCode && (
+              <p className="mt-1 flex items-center gap-1.5 font-mono text-xs text-slate-500">
+                <BadgeCheck className="size-3" />
+                {user.userCode}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="mt-4 flex items-center gap-2">
+          <Link
+            to="/profile"
+            onClick={handleNavLinkClick}
+            className="flex-1 flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-brand-700 bg-brand-50 hover:bg-brand-100 transition"
+          >
+            <User className="size-4" />
+            View profile
+          </Link>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex-1 flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 transition"
+          >
+            <LogOut className="size-4" />
+            Logout
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  // Build drawer-specific controls: event switcher for user/committee
+  const drawerControls = () => {
+    const role = userRole;
+    if (role === "user" && selectedEvent) {
+      return <UserEventSwitcher />;
+    }
+    if (role === "committee" && selectedEvent) {
+      return <UserEventSwitcher />;
+    }
+    return null;
+  };
+
+  // Build drawer-specific links (for admin, we might want different links)
+  const drawerLinks = links;
+
   return (
     <>
       <header
         className={cn(
-          "sticky top-0 z-50 border-b border-[#E5E7EB] bg-white/95 backdrop-blur",
+                "sticky top-0 z-[1100] border-b border-[#E5E7EB] bg-white/95 backdrop-blur isolate",
           className,
         )}
       >
@@ -143,41 +227,54 @@ function AppHeader({
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {renderControls()}
               {actions}
-              {showProfile && user && <ProfileMenu />}
+                    {showProfile && user && <NotificationBell />}
+                    {showProfile && user && <ProfileMenu />}
             </div>
           ) : (
-            <button
-              type="button"
-              className="ml-auto grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
-              aria-label={drawerOpen ? "Close navigation" : "Open navigation"}
-              aria-expanded={drawerOpen}
-              aria-controls="app-navigation-drawer"
-              onClick={() => setDrawerOpen((open) => !open)}
-            >
-              {drawerOpen ? (
-                <X className="size-5" />
-              ) : (
-                <Menu className="size-5" />
-              )}
-            </button>
+                  <div className="ml-auto flex items-center gap-2">
+                    {showProfile && user && <NotificationBell />}
+                    <button
+                      type="button"
+                      className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+                      aria-label={drawerOpen ? "Close navigation" : "Open navigation"}
+                      aria-expanded={drawerOpen}
+                      aria-controls="app-navigation-drawer"
+                      onClick={() => {
+                        setDrawerAnimating(true);
+                        setDrawerOpen((open) => !open);
+                      }}
+                    >
+                      {drawerOpen ? (
+                        <X className="size-5" />
+                      ) : (
+                        <Menu className="size-5" />
+                      )}
+                    </button>
+                  </div>
           )}
         </div>
       </header>
 
       {drawerOpen && (
-        <div className="fixed inset-0 z-[60] xl:hidden">
+        <div className="fixed inset-0 z-[1150] xl:hidden">
           <button
             type="button"
             aria-label="Close navigation"
-            className="absolute inset-0 size-full cursor-default bg-slate-950/40"
+            className="absolute inset-0 size-full cursor-default bg-slate-950/40 transition-opacity duration-200"
             onClick={closeDrawer}
+            style={{ opacity: drawerAnimating ? 0.4 : 1 }}
           />
           <aside
             id="app-navigation-drawer"
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
-            className="absolute inset-y-0 right-0 flex w-[min(22rem,92vw)] flex-col overflow-y-auto bg-white p-4 shadow-2xl"
+            className="absolute inset-y-0 right-0 flex max-w-[320px] w-[min(320px,92vw)] flex-col overflow-y-auto bg-white p-4 shadow-2xl transform transition-transform duration-200 ease-out"
+            style={{
+              transform: drawerAnimating && !drawerOpen
+                ? "translateX(100%)"
+                : "translateX(0)",
+            }}
           >
             <div className="flex min-h-12 items-center justify-between gap-3 border-b border-slate-100 pb-3">
               <Brand to={brandTo} onClick={closeDrawer} />
@@ -191,39 +288,27 @@ function AppHeader({
               </button>
             </div>
 
+            {/* Event switcher/selector for user and committee */}
+            {drawerControls() && (
+              <div className="mt-4 mb-2">
+                {drawerControls()}
+              </div>
+            )}
+
             {roleLabel && (
-              <p className="px-2 pt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">
+              <p className="px-2 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
                 {roleLabel}
               </p>
             )}
             <nav aria-label="Mobile navigation" className="mt-2 grid gap-1">
-              {links.map(renderLink)}
+              {drawerLinks.map(renderLink)}
             </nav>
 
-            {(controls || actions || (showProfile && user)) && (
-              <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4">
-                {renderControls()}
-                {actions && (
-                  <div onClickCapture={closeDrawer}>{actions}</div>
-                )}
-                {showProfile && user && (
-                  <div className="flex justify-end">
-                    <ProfileMenu />
-                  </div>
-                )}
-              </div>
-            )}
+            {renderProfileCard()}
 
-            {logoutEnabled && user && (
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="mt-auto flex min-h-11 items-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                <LogOut className="size-4" />
-                Log out
-              </button>
-            )}
+            <div className="mt-auto pt-4 border-t border-slate-100">
+              <NotificationBell />
+            </div>
           </aside>
         </div>
       )}

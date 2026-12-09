@@ -406,22 +406,24 @@ function AdminDashboard() {
         <>
           {activeTab === "overview" && (
             <section>
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
+              <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
                 {kpiConfig.map(([key, label, Icon]) => (
-                  <Card key={key} className="shadow-sm">
-                    <CardContent className="p-5">
-                      <div className="flex items-center justify-between">
-                        <Icon className="size-5 text-brand-600" />
-                        <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">
+                  <Card key={key} className="shadow-sm hover:shadow-md transition-shadow cursor-pointer min-h-[120px]">
+                    <CardContent className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 sm:p-5">
+                      <div className="flex flex-col flex-1 min-w-0">
+                        <p className="text-sm leading-tight font-semibold text-slate-500 truncate">{label}</p>
+                        <p className="mt-1.5 text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
+                          {dashboard.kpis[key]}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="grid size-9 sm:size-10 place-items-center rounded-xl bg-brand-50 text-brand-600">
+                          <Icon className="size-4 sm:size-5" />
+                        </span>
+                        <span className="hidden sm:block rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">
                           {dashboard.trends[key]}
                         </span>
                       </div>
-                      <p className="mt-4 text-2xl font-black text-slate-950">
-                        {dashboard.kpis[key]}
-                      </p>
-                      <p className="mt-1 text-xs font-semibold text-slate-500">
-                        {label}
-                      </p>
                     </CardContent>
                   </Card>
                 ))}
@@ -875,7 +877,7 @@ function MapLocationsPanel(props) {
   ]);
 
   const renderMap = () => (
-    <div className="h-[420px] overflow-hidden rounded-xl border border-slate-200">
+    <div className="h-[420px] overflow-hidden rounded-xl border border-slate-200 isolate z-0">
       <MapContainer
         key={`${selectedEventFilter}-${mode}`}
         ref={mapRef}
@@ -2000,9 +2002,12 @@ function EventsPanel(props) {
   return (
     <section>
       <div className="mb-5 flex justify-end">
-        <Button onClick={() => openEventForm()}>
-          <Plus className="size-4" />
-          Create event
+        <Button
+          onClick={() => openEventForm()}
+          className="min-h-[48px] px-4 sm:px-6 text-sm sm:text-base font-semibold whitespace-nowrap"
+        >
+          <Plus className="size-4 sm:size-5 shrink-0" />
+          <span className="hidden sm:inline">Create event</span>
         </Button>
       </div>
       {showEventForm && (
@@ -2130,7 +2135,10 @@ function EventsPanel(props) {
             />
           </div>
           <div className="mt-6 flex justify-end">
-            <Button type="submit">
+            <Button
+              type="submit"
+              className="min-h-[48px] px-4 sm:px-6 text-sm sm:text-base font-semibold whitespace-nowrap"
+            >
               {editingEvent ? "Save changes" : "Create event"}
             </Button>
           </div>

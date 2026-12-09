@@ -1,6 +1,4 @@
-import NotificationBell from "@/components/NotificationBell";
 import AppLayout from "@/components/AppLayout";
-import UserEventSwitcher from "@/components/UserEventSwitcher";
 import useAuth from "@/hooks/useAuth";
 import { getRoleNavigation } from "@/lib/roleNavigation";
 
@@ -13,14 +11,8 @@ function UserModuleLayout({ title, description, actions, children }) {
         brandTo: "/user/dashboard",
         links: getRoleNavigation("user"),
         roleLabel: "User navigation",
-        controls: () => (
-          <div className="grid w-full gap-2 xl:flex xl:w-auto xl:items-center">
-            <UserEventSwitcher />
-            <div className="flex justify-end">
-              <NotificationBell />
-            </div>
-          </div>
-        ),
+        userRole: "user",
+        controls: () => null,
       }}
     >
       <div className="app-container py-8 sm:py-10">

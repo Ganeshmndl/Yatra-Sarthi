@@ -1,5 +1,6 @@
 import {
   CheckCircle2,
+  ChevronRight,
   FileSearch,
   GitCompareArrows,
   LoaderCircle,
@@ -19,11 +20,11 @@ import useAuth from "@/hooks/useAuth";
 import { apiRequest } from "@/lib/api";
 
 const kpiConfig = [
-  ["openReports", "Open Reports", FileSearch, "bg-blue-50 text-blue-600"],
-  ["pendingReview", "Pending Review", TimerReset, "bg-amber-50 text-amber-600"],
-  ["matchedCases", "Matched Cases", GitCompareArrows, "bg-purple-50 text-purple-600"],
-  ["resolvedCases", "Resolved Cases", CheckCircle2, "bg-emerald-50 text-emerald-600"],
-  ["sosRequests", "SOS Requests", Siren, "bg-red-50 text-red-600"],
+  { key: "openReports", label: "Open Reports", Icon: FileSearch, style: "bg-blue-50 text-blue-600", to: "/committee/reports" },
+  { key: "pendingReview", label: "Pending Review", Icon: TimerReset, style: "bg-amber-50 text-amber-600", to: "/committee/reports" },
+  { key: "matchedCases", label: "Matched Cases", Icon: GitCompareArrows, style: "bg-purple-50 text-purple-600", to: "/committee/matches" },
+  { key: "resolvedCases", label: "Resolved Cases", Icon: CheckCircle2, style: "bg-emerald-50 text-emerald-600", to: "/committee/matches" },
+  { key: "sosRequests", label: "SOS Requests", Icon: Siren, style: "bg-red-50 text-red-600", to: "/committee/sos" },
 ];
 
 function CommitteeDashboard() {
@@ -82,6 +83,25 @@ function CommitteeDashboardContent() {
     };
   }, [committeeEventId, eventsError, eventsLoading, token]);
 
+  const StatCard = ({ label, Icon, style, to, value }) => (
+    <Link to={to} className="block">
+      <Card className="shadow-sm hover:shadow-md transition-shadow cursor-pointer min-h-[120px]">
+        <CardContent className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 sm:p-5">
+          <div className="flex flex-col flex-1 min-w-0">
+            <p className="text-sm leading-tight font-semibold text-slate-500 truncate">{label}</p>
+            <p className="mt-1.5 text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">{value}</p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className={`grid size-9 sm:size-10 place-items-center rounded-xl ${style}`}>
+              <Icon className="size-4 sm:size-5" />
+            </span>
+            <ChevronRight className="hidden sm:block size-5 text-slate-300 shrink-0" />
+          </div>
+        </CardContent>
+      </Card>
+    </Link>
+  );
+
   return (
     <CommitteeLayout
       title="Committee Dashboard"
@@ -93,7 +113,7 @@ function CommitteeDashboardContent() {
       actions={
         <Link
           to="/committee/reports"
-          className="inline-flex h-11 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
+          className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-slate-950 px-4 sm:px-6 text-sm sm:text-base font-semibold text-white whitespace-nowrap shadow-sm hover:bg-slate-800 transition-colors"
         >
           Review reports
         </Link>
@@ -116,21 +136,13 @@ function CommitteeDashboardContent() {
         </div>
       ) : visibleDashboard ? (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            {kpiConfig.map(([key, label, Icon, style]) => (
-              <Card key={key} className="shadow-sm">
-                <CardContent className="p-5">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm font-semibold text-slate-500">{label}</p>
-                    <span className={`grid size-10 place-items-center rounded-xl ${style}`}>
-                      <Icon className="size-5" />
-                    </span>
-                  </div>
-                  <p className="mt-4 text-3xl font-bold tracking-tight text-slate-950">
-                    {visibleDashboard.kpis[key]}
-                  </p>
-                </CardContent>
-              </Card>
+          <div className="grid gap-4 grid-cols-2 xl:grid-cols-5">
+            {kpiConfig.map((cfg) => (
+              <StatCard
+                key={cfg.key}
+                {...cfg}
+                value={visibleDashboard.kpis[cfg.key]}
+              />
             ))}
           </div>
 

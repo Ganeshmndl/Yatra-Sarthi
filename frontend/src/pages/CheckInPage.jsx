@@ -442,6 +442,7 @@ function CheckInPage() {
           brandTo: "/checkin",
           links: navigation,
           roleLabel: "Check-In Staff",
+            userRole: "checkin_staff",
           controls: () => (
             <div className="grid w-full gap-2 xl:flex xl:w-auto xl:items-center">
               <Select
@@ -465,9 +466,6 @@ function CheckInPage() {
                   ))
                 )}
               </Select>
-              <div className="flex justify-end">
-                <NotificationBell />
-              </div>
             </div>
           ),
         }}

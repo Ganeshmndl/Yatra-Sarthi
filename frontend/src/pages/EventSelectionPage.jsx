@@ -278,18 +278,8 @@ function EventSelectionPage() {
         brandTo: getDashboardPath(user.role),
         links: getRoleNavigation(user.role),
         roleLabel: `${user.role} account`,
-        controls: () => (
-          <div className="grid w-full gap-2 xl:flex xl:w-auto xl:items-center">
-            {user.role === "user" && <UserEventSwitcher />}
-            {["user", "committee", "admin", "checkin_staff"].includes(
-              user.role,
-            ) && (
-              <div className="flex justify-end">
-                <NotificationBell />
-              </div>
-            )}
-          </div>
-        ),
+        userRole: user.role,
+        controls: () => null,
       }}
     >
       <section className="app-container py-8 sm:py-12">

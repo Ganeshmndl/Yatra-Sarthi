@@ -354,7 +354,7 @@ function UserMapPage() {
             </div>
           </div>
           <div className="xl:col-span-3">
-            <div className="h-[600px] rounded-2xl overflow-hidden border border-slate-200 shadow-sm relative">
+            <div className="h-[600px] rounded-2xl overflow-hidden border border-slate-200 shadow-sm relative isolate z-0">
               <MapContainer
                 key={selectedEvent._id}
                 ref={mapRef}
