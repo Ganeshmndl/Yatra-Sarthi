@@ -1,4 +1,5 @@
 import {
+  CalendarDays,
   FileSearch,
   FileText,
   GitCompareArrows,
@@ -12,6 +13,7 @@ import {
 const navigationByRole = {
   user: [
     ["/user/dashboard", "Overview", Home],
+    ["/select-event", "Events", CalendarDays],
     ["/user/reports", "My reports", FileText],
     ["/user/family", "Family", UsersRound],
     ["/user/sos", "SOS", Siren],

@@ -1,6 +1,5 @@
 import { CalendarDays, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import useAuth from "@/hooks/useAuth";
 import { apiRequest } from "@/lib/api";
 
@@ -129,8 +128,7 @@ function UserEventSwitcher() {
           <p
             className={`mt-0.5 text-xs font-medium ${
               isActive ? "text-emerald-700" : "text-slate-500"
-            }`}
-          >
+            }`}>
             {status}
           </p>
         </div>
@@ -171,15 +169,13 @@ function UserEventSwitcher() {
             selectedEvent.visibility === "private"
               ? "bg-violet-50 text-violet-700"
               : "bg-sky-50 text-sky-700"
-          }`}
-        >
+          }`}>
           {selectedEvent.visibility === "private" ? "Private" : "Public"}
         </span>
         <ChevronDown
           className={`size-4 shrink-0 text-slate-400 transition ${
             open ? "rotate-180" : ""
-          }`}
-        />
+          }`} />
       </button>
 
       {open && (
@@ -187,75 +183,50 @@ function UserEventSwitcher() {
           id="user-event-switcher"
           role="dialog"
           aria-label="Event switcher"
-          className="absolute left-0 z-[70] mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-xl xl:left-auto xl:right-0"
+          className="absolute left-0 z-[70] mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg xl:left-auto xl:right-0"
         >
-          <div className="border-b border-slate-100 p-4">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
-              Active event
-            </p>
-            <div className="mt-2 flex items-start justify-between gap-3">
-              <h2 className="min-w-0 break-words text-base font-bold text-slate-950">
-                {selectedEvent.name}
-              </h2>
-              <span
-                className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                  selectedEvent.visibility === "private"
-                    ? "bg-violet-50 text-violet-700"
-                    : "bg-sky-50 text-sky-700"
-                }`}
-              >
-                {selectedEvent.visibility === "private" ? "Private" : "Public"}
-              </span>
+          <div className="px-4 py-3 border-b border-slate-100">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-slate-950 truncate">
+                  {selectedEvent.name}
+                </h2>
+                <span
+                  className={`mt-1 inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    selectedEvent.visibility === "private"
+                      ? "bg-violet-50 text-violet-700"
+                      : "bg-sky-50 text-sky-700"
+                  }`}>
+                  {selectedEvent.visibility === "private" ? "Private" : "Public"}
+                </span>
+              </div>
             </div>
             {(selectedEvent.venue ||
               selectedEvent.startDate ||
               selectedEvent.date) && (
               <p className="mt-2 text-xs leading-5 text-slate-500">
-                {[
-                  selectedEvent.venue,
-                  formatEventDate(selectedEvent.startDate || selectedEvent.date),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                {[selectedEvent.venue, formatEventDate(selectedEvent.startDate || selectedEvent.date)].filter(Boolean).join(" · ")}
               </p>
             )}
           </div>
 
-          <div className="p-2">
-            <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+          <div className="px-2 py-2">
+            <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">
               Event slots
             </p>
             {slotRow("Public", publicSlotId, publicSlotEvent)}
             {slotRow("Private", privateSlotId, privateSlotEvent)}
           </div>
           {switchAvailableAt && (
-            <p className="border-t border-slate-100 px-4 py-2 text-xs text-amber-700">
+            <p className="px-4 py-2 text-xs text-amber-700 bg-amber-50 rounded-xl border border-amber-100 mx-2">
               New public event switch available at {switchAvailableAt}
             </p>
           )}
           {eventSwitchError && (
-            <p role="alert" className="px-4 pb-2 text-xs text-rose-700">
+            <p role="alert" className="px-4 py-2 text-xs text-rose-700 bg-rose-50 rounded-xl border border-rose-100 mx-2">
               {eventSwitchError}
             </p>
           )}
-          <div className="flex flex-col border-t border-slate-100 p-2">
-            <Link
-              to="/select-event"
-              onClick={() => setOpen(false)}
-              className="flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-            >
-              Change event
-            </Link>
-            {privateSlotId && (
-              <Link
-                to="/select-event"
-                onClick={() => setOpen(false)}
-                className="flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-brand-700 transition hover:bg-brand-50"
-              >
-                View QR pass
-              </Link>
-            )}
-          </div>
         </section>
       )}
     </div>
